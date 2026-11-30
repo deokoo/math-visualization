@@ -73,6 +73,8 @@ _SANS = str(Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf
 
 PIX_LABEL = ImageFont.truetype(_SANS, 25)
 PIX_LABEL_BIG = ImageFont.truetype(_SANS, 34)
+PIX_LABEL_HUGE = ImageFont.truetype(
+    str(Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans-Bold.ttf"), 64)
 PIX_FORMULA = ImageFont.truetype(_SANS, 30)
 PIX_FORMULA_BIG = ImageFont.truetype(_SANS, 42)
 PIX_CN = ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 28)
@@ -198,8 +200,8 @@ TRIO_KINDS = ("laplace", "heat", "wave")
 TRIO_SLOT = {"laplace": (195.0, 700.0), "heat": (545.0, 700.0),
              "wave": (895.0, 700.0)}
 TRIO_SIZE = (280.0, 380.0)
-CLOSE_POS = (540.0, 730.0)
-CLOSE_SIZE = (760.0, 580.0)
+CLOSE_POS = (540.0, 570.0)
+CLOSE_SIZE = (520.0, 420.0)
 
 
 def phase_info(t: float):
@@ -252,19 +254,18 @@ def active_kind(t: float):
 def z_value(kind: str, x: float, y: float, t: float) -> float:
     r2 = x * x + y * y
     if kind == "laplace":
-        return 0.32 * (x * x - y * y)
+        return 0.45 * (x * x - y * y)
     if kind == "heat":
         # 原片：平坦方片上的局部高斯峰，随时间单调摊平、向外扩散
         p = float(np.clip((t - 11.0) / 5.0, 0.0, 1.0))
-        amp = 0.55 * (1.0 - 0.85 * p)
-        sig = 0.26 + 0.20 * p
+        amp = 1.00 * (1.0 - 0.82 * p)
+        sig = 0.28 + 0.18 * p
         return amp * math.exp(-r2 / (2.0 * sig * sig))
-    # wave：平坦方片中心的局部涟漪，向外传播且末尾衰减
+    # wave：平坦方片中心的平滑环形凹陷（墨西哥帽），随时间往返振荡
     p = float(np.clip((t - 16.0) / 6.0, 0.0, 1.0))
-    r = math.sqrt(r2)
-    return (0.42 * (1.0 - 0.55 * p)
-            * math.cos(6.4 * r - 3.2 * (t - 16.0))
-            * math.exp(-4.0 * r2))
+    sig2 = 0.42 ** 2
+    shape = (1.0 - 2.4 * r2 / sig2) * math.exp(-r2 / sig2)
+    return 0.50 * (1.0 - 0.35 * p) * shape * math.cos(2.2 * (t - 16.0))
 
 
 def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
@@ -272,7 +273,7 @@ def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
                  span: float = 1.12, n: int = 38):
     """原片质感：实心渐变青绿曲面 + 极细网格 + 暗琥珀色等高线底面。"""
     d = ImageDraw.Draw(img, "RGBA")
-    a = 0.68 + 0.34 * t  # 原片持续绕竖轴旋转，约 19.5°/s
+    a = -0.45 + 0.11 * t  # 原片持续绕竖轴旋转，约 6.3°/s；Laplace 特写保持经典鞍形视角
     ca, sa = math.cos(a), math.sin(a)
     # 原片：曲面是一整张平坦方片，形变只集中在中心，底面圆环靠高度差露出
     span_s = span
@@ -451,14 +452,17 @@ def render_frame(t: float) -> Image.Image:
             continue
         a = int(255 * al)
         z = zoom_of(k)
-        font = PIX_LABEL if z < 0.5 else PIX_LABEL_BIG
+        font = PIX_LABEL if z < 0.5 else PIX_LABEL_HUGE
         box = d.textbbox((0, 0), labels[k], font=font)
-        ly = cy - (270.0 * (1 - z) + 410.0 * z)
+        ly = cy - (270.0 * (1 - z) + 320.0 * z)
         d.text((cx - (box[2] - box[0]) / 2, ly), labels[k],
                font=font, fill=(*C_TEXT, a))
         draw_surface(img, k, cx, cy, w, h, t, a, n=int(n))
-        paste_label_formula(img, k, cx, cy + 266.0 * (1 - z) + 390.0 * z,
-                            44 + 20 * z, a)
+        # 原片特写只有大标签，没有底部公式；公式随镜头推进淡出
+        fa = int(a * (1.0 - z))
+        if fa > 8:
+            paste_label_formula(img, k, cx, cy + 266.0 * (1 - z) + 390.0 * z,
+                                44 + 20 * z, fa)
 
     # 中文讲述行：跟随阶段切换，缩放阶段沿用目标方程说明
     name, _ = phase_info(t)
@@ -487,10 +491,10 @@ class LaplaceTrioPlane(ImageMobject):
 
 class LaplaceTrio(Scene):
     def construct(self):
-        cn_title = cn_text("拉普拉斯算子与三大方程", 49, C_TEXT, 0.28).move_to([0, 4.68, 0])
+        cn_title = cn_text("拉普拉斯算子与三大方程", 49, C_TEXT, 0.20).move_to([0, 4.72, 0])
         en_title = text_img("L A P L A C E   T R I O   /   H A R M O N I C   H E A T   W A V E",
-                            17, C_CYAN, 0.10).move_to([0, 4.37, 0])
-        watermark = text_img("AIMaker-Lab", 17, C_GRID, 0.09).move_to([3.05, 4.68, 0])
+                            17, C_CYAN, 0.07).move_to([0, 4.50, 0])
+        watermark = text_img("AIMaker-Lab", 17, C_GRID, 0.07).move_to([3.15, 4.72, 0])
         title = Group(cn_title, en_title, watermark)
 
         plane = LaplaceTrioPlane()
