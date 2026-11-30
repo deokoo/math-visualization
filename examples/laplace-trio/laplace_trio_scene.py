@@ -63,6 +63,7 @@ PIX_LABEL_BIG = ImageFont.truetype(_SANS, 34)
 PIX_FORMULA = ImageFont.truetype(_SANS, 30)
 PIX_FORMULA_BIG = ImageFont.truetype(_SANS, 42)
 PIX_CN = ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 28)
+PIX_CN_SMALL = ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 23)
 
 # ---------------------------------------------------------------------------
 # 无 LaTeX 公式预渲染（matplotlib mathtext → PNG）
@@ -193,22 +194,23 @@ def z_value(kind: str, x: float, y: float, t: float) -> float:
     if kind == "heat":
         # 热核：峰值随时间降低、扩散半径增大
         tau = 0.55 + 0.85 * (t % 7.0) / 7.0
-        return 0.95 * math.exp(-r2 / (0.35 + 0.55 * tau)) / (1.0 + 0.9 * tau)
+        return 1.25 * math.exp(-r2 / (0.28 + 0.40 * tau)) / (1.0 + 0.9 * tau)
     # wave：径向驻波环
     r = math.sqrt(r2)
-    return 0.52 * math.cos(4.6 * r - 2.8 * t) * math.exp(-0.55 * r2)
+    return 0.40 * math.cos(5.2 * r - 2.8 * t) * math.exp(-0.85 * r2)
 
 
 def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
-                 w: float, h: float, t: float, alpha: int):
-    """青绿网格曲面：斜投影 + depth 透明度；底面画等高线。"""
+                 w: float, h: float, t: float, alpha: int, *,
+                 span: float = 1.12, n: int = 38):
+    """原片质感：实心渐变青绿曲面 + 极细网格 + 暗琥珀色等高线底面。"""
     d = ImageDraw.Draw(img, "RGBA")
-    a = 0.62 + 0.028 * t
+    a = 0.68 + 0.004 * t
     ca, sa = math.cos(a), math.sin(a)
-    n = 27
-    span = 1.18
-    xs = np.linspace(-span, span, n)
-    ys = np.linspace(-span, span, n)
+    # 热核/波包的曲面足迹小于等高线底面，让原片那种环形等高线露出来
+    span_s = span * (0.72 if kind == "heat" else 0.90 if kind == "wave" else 1.0)
+    xs = np.linspace(-span_s, span_s, n)
+    ys = np.linspace(-span_s, span_s, n)
     sx_scale = w / 2.75
     sy_scale = h / 2.75
 
@@ -218,11 +220,11 @@ def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
         return (cx + X * sx_scale,
                 cy + Y * sy_scale * 0.46 - z * h * 0.36)
 
-    # 底面等高线（Laplace 双曲线 / heat & wave 同心圆）
-    base_z = -0.02
-    cont_color = C_ORANGE if kind == "heat" else C_GRID
-    for level in (0.18, 0.34, 0.52, 0.72, 0.94):
-        pts = []
+    # 底面：暗琥珀色细等高线（Laplace 双曲线 / heat & wave 同心圆）
+    base_z = -0.04
+    cont_color = (178, 112, 76) if kind == "heat" else (148, 110, 86)
+    for level in (0.14, 0.27, 0.40, 0.53, 0.66, 0.79, 0.92):
+        segs = []
         if kind == "laplace":
             for sgn in (-1, 1):
                 seg = []
@@ -236,28 +238,29 @@ def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
                         continue
                     seg.append(proj(xx, yy, base_z))
                 if len(seg) > 1:
-                    pts.append(seg)
+                    segs.append(seg)
         else:
             seg = []
-            rr = level * 1.12
+            rr = level * 1.08
             for i in range(121):
                 th = 2 * math.pi * i / 120
                 xx, yy = rr * math.cos(th), rr * math.sin(th)
                 if abs(xx) <= span and abs(yy) <= span:
                     seg.append(proj(xx, yy, base_z))
             if len(seg) > 1:
-                pts.append(seg)
-        for seg in pts:
-            d.line(seg,
-                   fill=(*cont_color, int(alpha * (0.82 if kind == "heat" else 0.55))),
-                   width=2 if kind == "heat" else 1)
+                segs.append(seg)
+        for seg in segs:
+            d.line(seg, fill=(*cont_color, int(alpha * 0.58)), width=1)
 
-    # 底面边框（斜投影菱形）
+    # 底面菱形边框与中心十字线（原片的平面参考线）
     corners = [proj(-span, -span, base_z), proj(span, -span, base_z),
                proj(span, span, base_z), proj(-span, span, base_z)]
-    d.line(corners + [corners[0]], fill=(*C_GRID_DIM, alpha), width=1)
+    d.line(corners + [corners[0]], fill=(*cont_color, int(alpha * 0.42)), width=1)
+    for a0, b0, a1, b1 in ((-span, 0, span, 0), (0, -span, 0, span)):
+        d.line([proj(a0, b0, base_z), proj(a1, b1, base_z)],
+               fill=(*cont_color, int(alpha * 0.20)), width=1)
 
-    # 曲面网格：每行/每列一条折线，越靠前越亮
+    # 采样曲面与投影
     Z = np.array([[z_value(kind, float(x), float(y), t) for y in ys] for x in xs])
     P = np.empty((n, n, 2), dtype=float)
     Ydepth = np.empty((n, n), dtype=float)
@@ -269,22 +272,43 @@ def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
                        cy + Y * sy_scale * 0.46 - Z[i, j] * h * 0.36)
             Ydepth[i, j] = Y
 
-    # 半透明青绿填充（隔格绘制，兼顾质感与性能）
-    fill_a = int(alpha * 0.17)
-    for i in range(0, n - 1, 2):
-        for j in range(0, n - 1, 2):
+    # 朗伯着色 + 高度渐变 + 轻微高光，得到原片那种半透明绸缎质感
+    dzdx, dzdy = np.gradient(Z, xs, ys)
+    nx, ny, nz = -dzdx, -dzdy, np.ones_like(Z)
+    norm = np.sqrt(nx * nx + ny * ny + 1.0)
+    lx, ly, lz = -0.42, -0.58, 0.70
+    lam = np.clip((nx * lx + ny * ly + nz * lz) / norm, 0.0, 1.0)
+    zr = np.clip((Z - Z.min()) / (Z.max() - Z.min() + 1e-6), 0.0, 1.0)
+    tone = np.clip(0.28 * zr + 0.72 * lam, 0.0, 1.0)
+    spec = np.clip((lam - 0.82) / 0.18, 0.0, 1.0) ** 2 * 70.0
+    lo = np.array((28, 88, 94), dtype=float)
+    hi = np.array((170, 232, 220), dtype=float)
+    fill_a = int(alpha * 0.92)
+    for i in range(n - 1):
+        for j in range(n - 1):
+            s = float(tone[i, j] * 0.65 + tone[i + 1, j + 1] * 0.35)
+            col = lo + (hi - lo) * s + spec[i, j]
+            col = tuple(int(np.clip(v, 0, 255)) for v in col)
             d.polygon([tuple(P[i, j]), tuple(P[i + 1, j]),
                        tuple(P[i + 1, j + 1]), tuple(P[i, j + 1])],
-                      fill=(*C_CYAN, fill_a))
+                      fill=(*col, fill_a))
 
+    # 极细网格：原片是丝状纹理，不是粗线框
     for i in range(n):
         depth = float(np.mean(Ydepth[i, :]))
-        a_line = int(alpha * (0.40 + 0.55 * (depth + span) / (2 * span)))
-        d.line([tuple(p) for p in P[i]], fill=(*C_CYAN, a_line), width=1)
+        a_line = int(alpha * (0.09 + 0.13 * (depth + span_s) / (2 * span_s)))
+        d.line([tuple(p) for p in P[i]], fill=(158, 226, 218, a_line), width=1)
     for j in range(n):
         depth = float(np.mean(Ydepth[:, j]))
-        a_line = int(alpha * (0.40 + 0.55 * (depth + span) / (2 * span)))
-        d.line([tuple(p) for p in P[:, j]], fill=(*C_CYAN, a_line), width=1)
+        a_line = int(alpha * (0.09 + 0.13 * (depth + span_s) / (2 * span_s)))
+        d.line([tuple(p) for p in P[:, j]], fill=(158, 226, 218, a_line), width=1)
+
+    # 曲面边界轮廓提亮，保持立体剪影
+    border = ([tuple(P[0, j]) for j in range(n)]
+              + [tuple(P[i, n - 1]) for i in range(1, n)]
+              + [tuple(P[n - 1, j]) for j in range(n - 2, -1, -1)]
+              + [tuple(P[i, 0]) for i in range(n - 2, 0, -1)])
+    d.line(border + [border[0]], fill=(176, 238, 228, int(alpha * 0.56)), width=1)
 
 
 def render_frame(t: float) -> Image.Image:
@@ -292,40 +316,36 @@ def render_frame(t: float) -> Image.Image:
     d = ImageDraw.Draw(img, "RGBA")
     zw = zoom_weight(t)
     kind = active_kind(t)
+    labels = {"laplace": "Laplace", "heat": "heat", "wave": "wave"}
 
-    # 三格底稿（淡出）
+    # 三格底稿（淡出）——贴近原片：标签在上，大曲面居中，公式在下
     if zw < 0.995:
         a3 = int(255 * (1 - zw))
-        for x in (360, 720):
-            d.line([(x, 300), (x, 780)], fill=(*C_GRID_DIM, a3), width=1)
+        for x in (365, 715):
+            d.line([(x, 448), (x, 1010)], fill=(*C_GRID_DIM, a3), width=1)
         for i, k in enumerate(("laplace", "heat", "wave")):
-            cx = 180 + i * 360
-            d.text((cx - 52, 286), {"laplace": "Laplace", "heat": "heat",
-                                    "wave": "wave"}[k],
+            cx = 195 + i * 350
+            box = d.textbbox((0, 0), labels[k], font=PIX_LABEL)
+            d.text((cx - (box[2] - box[0]) / 2, 430), labels[k],
                    font=PIX_LABEL, fill=(*C_TEXT, a3))
-            draw_surface(img, k, cx, 520, 268, 250, t, a3)
-            paste_formula(img, k, cx, 700, 40, a3)
+            draw_surface(img, k, cx, 700, 280, 380, t, a3, n=34)
+            paste_formula(img, k, cx, 966, 44, a3)
 
     # 单格特写（淡入）
     if zw > 0.005 and kind is not None:
         a1 = int(255 * zw)
-        d.text((RES_W // 2 - 60, 300),
-               {"laplace": "Laplace", "heat": "heat", "wave": "wave"}[kind],
+        box = d.textbbox((0, 0), labels[kind], font=PIX_LABEL_BIG)
+        d.text((RES_W // 2 - (box[2] - box[0]) / 2, 320), labels[kind],
                font=PIX_LABEL_BIG, fill=(*C_TEXT, a1))
-        draw_surface(img, kind, RES_W // 2, 660, 620, 500, t, a1)
-        paste_formula(img, kind, RES_W // 2, 970, 62, a1)
+        draw_surface(img, kind, RES_W // 2, 730, 760, 580, t, a1, n=44)
+        paste_formula(img, kind, RES_W // 2, 1120, 64, a1)
 
-    # 中文讲述行（底部固定位置，按阶段切换）
+    # 中文讲述行：收敛为底部一行小字，不抢原片的极简构图
     name, _ = phase_info(t)
     _, text, col = next(n for n in NARR if n[0] == name)
-    d.text((RES_W // 2 - 320, 1090), text, font=PIX_CN, fill=(*col, 255))
-
-    # 底部固定公式链（三条）
-    for i, k in enumerate(("laplace", "heat", "wave")):
-        y = 1170 + i * 52
-        highlight = (kind == k) or (kind is None and zw < 0.5 and i == 0)
-        paste_formula(img, k, RES_W // 2, y, 34,
-                      255 if highlight else 110)
+    box = d.textbbox((0, 0), text, font=PIX_CN_SMALL)
+    d.text((RES_W // 2 - (box[2] - box[0]) / 2, 1252), text,
+           font=PIX_CN_SMALL, fill=(*col, 205))
     return img
 
 
