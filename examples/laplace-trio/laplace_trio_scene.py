@@ -38,12 +38,25 @@ config.pixel_width = 1080
 config.pixel_height = 1350
 config.frame_width = 8
 config.frame_height = 10
-config.background_color = "#101113"
+config.background_color = "#131211"
 config.frame_rate = 30
 
-DURATION = 21.26
+DURATION = 32.00
 RES_W, RES_H = 1080, 1350
-BG_RGB = (16, 17, 19)
+BG_RGB = (19, 18, 17)
+
+
+def _make_vignette():
+    yy, xx = np.mgrid[0:RES_H, 0:RES_W]
+    r = np.sqrt(((xx - RES_W / 2) / (RES_W * 0.72)) ** 2
+                + ((yy - RES_H / 2) / (RES_H * 0.72)) ** 2)
+    a = np.clip((r - 0.35) * 70.0, 0.0, 42.0).astype(np.uint8)
+    arr = np.zeros((RES_H, RES_W, 4), dtype=np.uint8)
+    arr[..., 3] = a
+    return Image.fromarray(arr, mode="RGBA")
+
+
+VIGNETTE = _make_vignette()
 
 C_TEXT = (236, 232, 220)
 C_GRID = (104, 110, 114)
@@ -112,6 +125,24 @@ def paste_formula(img: Image.Image, key: str, center_x: int, top_y: int,
     img.alpha_composite(tile, (int(center_x - w / 2), int(top_y)))
 
 
+def paste_label_formula(img: Image.Image, key: str, center_x: float,
+                        top_y: float, height: float, alpha: int = 255):
+    """原片底部是「标签 + 公式」同一行，不是只有公式。"""
+    names = {"laplace": "Laplace", "heat": "heat", "wave": "wave"}
+    d = ImageDraw.Draw(img, "RGBA")
+    font = PIX_LABEL if height < 55 else PIX_LABEL_BIG
+    label = names[key]
+    box = d.textbbox((0, 0), label, font=font)
+    lw = box[2] - box[0]
+    gap = 14 if height < 55 else 20
+    src = FORMULAS[key]
+    fw = max(1, int(src.width * height / src.height))
+    x0 = int(center_x - (lw + gap + fw) / 2)
+    d.text((x0, top_y + (height - (box[3] - box[1])) / 2 - box[1]),
+           label, font=font, fill=(*C_TEXT, alpha))
+    paste_formula(img, key, x0 + lw + gap + fw / 2, top_y, height, alpha)
+
+
 def text_img(text: str, px: int, color=C_TEXT, height=0.3) -> ImageMobject:
     img = Image.new("RGBA", (1600, 200), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -141,12 +172,18 @@ def cn_text(text: str, px: int, color=C_TEXT, height=0.3) -> ImageMobject:
 # ---------------------------------------------------------------------------
 # 分镜时间轴（场景内时间；成片约晚 1s 因片头淡入）
 # ---------------------------------------------------------------------------
+# 时间轴与原片一致：三格 0-5s → Laplace 特写 5-11s → heat 11-16s
+# → wave 16-22s → 拉回三格 22-32s；每次切换用 1s 镜头推进而非淡入淡出。
 PHASES = [
-    ("trio",    0.00, 3.40),
-    ("laplace", 3.40, 8.60),
-    ("heat",    8.60, 13.80),
-    ("wave",   13.80, 19.00),
-    ("return", 19.00, DURATION),
+    ("trio",      0.00,  5.00),
+    ("zoom_lap",  5.00,  6.00),
+    ("laplace",   6.00, 11.00),
+    ("zoom_heat",11.00, 12.00),
+    ("heat",     12.00, 16.00),
+    ("zoom_wave",16.00, 17.00),
+    ("wave",     17.00, 22.00),
+    ("unzoom",   22.00, 23.00),
+    ("trio2",    23.00, DURATION),
 ]
 
 NARR = [
@@ -154,15 +191,22 @@ NARR = [
     ("laplace", "u_xx+u_yy=0 没有时间项：曲面像绷紧的膜，处处曲率平衡", C_CYAN),
     ("heat",    "u_t=u_xx+u_yy 只有一阶时间：热量从峰值向外抹平", C_ORANGE),
     ("wave",    "u_tt=u_xx+u_yy 带二阶时间：扰动往返传播，形成驻波环", C_CYAN),
-    ("return",  "三行方程只差时间导数的阶数，却决定完全不同的世界", C_TEXT),
+    ("trio2",   "三行方程只差时间导数的阶数，却决定完全不同的世界", C_TEXT),
 ]
+
+TRIO_KINDS = ("laplace", "heat", "wave")
+TRIO_SLOT = {"laplace": (195.0, 700.0), "heat": (545.0, 700.0),
+             "wave": (895.0, 700.0)}
+TRIO_SIZE = (280.0, 380.0)
+CLOSE_POS = (540.0, 730.0)
+CLOSE_SIZE = (760.0, 580.0)
 
 
 def phase_info(t: float):
     for name, t0, t1 in PHASES:
         if t < t1:
-            return name, float(np.clip((t - t0) / (t1 - t0), 0.0, 1.0))
-    return "return", 1.0
+            return name, (t - t0) / (t1 - t0)
+    return "trio2", 1.0
 
 
 def smooth(x: float) -> float:
@@ -170,14 +214,32 @@ def smooth(x: float) -> float:
     return x * x * (3.0 - 2.0 * x)
 
 
-def zoom_weight(t: float) -> float:
-    """0=三格并排，1=特写单格。"""
+def layout(t: float):
+    """返回 {kind: (cx, cy, w, h, alpha, n)}，镜头推进靠几何插值实现。"""
     name, prog = phase_info(t)
-    if name == "trio":
-        return 0.0
-    if name == "return":
-        return 1.0 - smooth(prog)
-    return 1.0
+    p = smooth(prog)
+    out = {}
+    if name in ("trio", "trio2"):
+        for k in TRIO_KINDS:
+            cx, cy = TRIO_SLOT[k]
+            out[k] = (cx, cy, *TRIO_SIZE, 1.0, 26)
+        return out
+    focus = {"zoom_lap": "laplace", "laplace": "laplace",
+             "zoom_heat": "heat", "heat": "heat",
+             "zoom_wave": "wave", "wave": "wave", "unzoom": "wave"}[name]
+    z = p if name.startswith("zoom_") else (0.0 if name == "unzoom" else 1.0)
+    for k in TRIO_KINDS:
+        cx, cy = TRIO_SLOT[k]
+        if k == focus:
+            a = z
+            out[k] = (cx + (CLOSE_POS[0] - cx) * a,
+                      cy + (CLOSE_POS[1] - cy) * a,
+                      TRIO_SIZE[0] + (CLOSE_SIZE[0] - TRIO_SIZE[0]) * a,
+                      TRIO_SIZE[1] + (CLOSE_SIZE[1] - TRIO_SIZE[1]) * a,
+                      1.0, 26 + 10 * a)
+        else:
+            out[k] = (cx, cy, *TRIO_SIZE, 1.0 - z, 26)
+    return out
 
 
 def active_kind(t: float):
@@ -190,14 +252,19 @@ def active_kind(t: float):
 def z_value(kind: str, x: float, y: float, t: float) -> float:
     r2 = x * x + y * y
     if kind == "laplace":
-        return 0.36 * (x * x - y * y)
+        return 0.32 * (x * x - y * y)
     if kind == "heat":
-        # 热核：峰值随时间降低、扩散半径增大
-        tau = 0.55 + 0.85 * (t % 7.0) / 7.0
-        return 1.25 * math.exp(-r2 / (0.28 + 0.40 * tau)) / (1.0 + 0.9 * tau)
-    # wave：径向驻波环
+        # 原片：平坦方片上的局部高斯峰，随时间单调摊平、向外扩散
+        p = float(np.clip((t - 11.0) / 5.0, 0.0, 1.0))
+        amp = 0.55 * (1.0 - 0.85 * p)
+        sig = 0.26 + 0.20 * p
+        return amp * math.exp(-r2 / (2.0 * sig * sig))
+    # wave：平坦方片中心的局部涟漪，向外传播且末尾衰减
+    p = float(np.clip((t - 16.0) / 6.0, 0.0, 1.0))
     r = math.sqrt(r2)
-    return 0.40 * math.cos(5.2 * r - 2.8 * t) * math.exp(-0.85 * r2)
+    return (0.42 * (1.0 - 0.55 * p)
+            * math.cos(6.4 * r - 3.2 * (t - 16.0))
+            * math.exp(-4.0 * r2))
 
 
 def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
@@ -205,10 +272,10 @@ def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
                  span: float = 1.12, n: int = 38):
     """原片质感：实心渐变青绿曲面 + 极细网格 + 暗琥珀色等高线底面。"""
     d = ImageDraw.Draw(img, "RGBA")
-    a = 0.68 + 0.004 * t
+    a = 0.68 + 0.34 * t  # 原片持续绕竖轴旋转，约 19.5°/s
     ca, sa = math.cos(a), math.sin(a)
-    # 热核/波包的曲面足迹小于等高线底面，让原片那种环形等高线露出来
-    span_s = span * (0.72 if kind == "heat" else 0.90 if kind == "wave" else 1.0)
+    # 原片：曲面是一整张平坦方片，形变只集中在中心，底面圆环靠高度差露出
+    span_s = span
     xs = np.linspace(-span_s, span_s, n)
     ys = np.linspace(-span_s, span_s, n)
     sx_scale = w / 2.75
@@ -221,7 +288,7 @@ def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
                 cy + Y * sy_scale * 0.46 - z * h * 0.36)
 
     # 底面：原片的关键特征是「悬浮在曲面下方的投影平面」，必须拉开高度差
-    base_z = -0.62
+    base_z = -0.80
     plane_gray = (168, 164, 154)
     plane_warm = (182, 114, 82)
 
@@ -257,9 +324,11 @@ def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
     else:
         # heat 是明亮的橙色同心圆，wave 是灰白同心圆
         col = (238, 120, 66) if kind == "heat" else plane_gray
-        rings = 10 if kind == "heat" else 8
+        rings = 10 if kind == "heat" else 7
+        # 原片圆环集中在中心很小一片区域，不是铺满整个底面
+        rmax = span * (0.40 if kind == "heat" else 0.50)
         for k in range(1, rings + 1):
-            rr = span * 0.09 + span * 0.88 * k / rings
+            rr = span * 0.035 + rmax * k / rings
             seg = []
             for i in range(161):
                 th = 2 * math.pi * i / 160
@@ -298,11 +367,12 @@ def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
     lx, ly, lz = -0.42, -0.58, 0.70
     lam = np.clip((nx * lx + ny * ly + nz * lz) / norm, 0.0, 1.0)
     zr = np.clip((Z - Z.min()) / (Z.max() - Z.min() + 1e-6), 0.0, 1.0)
-    tone = np.clip(0.28 * zr + 0.72 * lam, 0.0, 1.0)
-    spec = np.clip((lam - 0.82) / 0.18, 0.0, 1.0) ** 2 * 70.0
-    lo = np.array((28, 88, 94), dtype=float)
-    hi = np.array((170, 232, 220), dtype=float)
-    fill_a = int(alpha * 0.92)
+    tone = np.clip(0.32 * zr + 0.68 * lam, 0.0, 1.0)
+    spec = np.clip((lam - 0.84) / 0.16, 0.0, 1.0) ** 2 * 48.0
+    # 原片是浅薄荷绿、半透明：透出暗底，而不是饱和青绿实色
+    lo = np.array((56, 136, 132), dtype=float)
+    hi = np.array((206, 240, 228), dtype=float)
+    fill_a = int(alpha * 0.72)
     for i in range(n - 1):
         for j in range(n - 1):
             s = float(tone[i, j] * 0.65 + tone[i + 1, j + 1] * 0.35)
@@ -312,15 +382,42 @@ def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
                        tuple(P[i + 1, j + 1]), tuple(P[i, j + 1])],
                       fill=(*col, fill_a))
 
-    # 极细网格：原片是丝状纹理，不是粗线框
-    for i in range(n):
-        depth = float(np.mean(Ydepth[i, :]))
-        a_line = int(alpha * (0.09 + 0.13 * (depth + span_s) / (2 * span_s)))
-        d.line([tuple(p) for p in P[i]], fill=(158, 226, 218, a_line), width=1)
-    for j in range(n):
-        depth = float(np.mean(Ydepth[:, j]))
-        a_line = int(alpha * (0.09 + 0.13 * (depth + span_s) / (2 * span_s)))
-        d.line([tuple(p) for p in P[:, j]], fill=(158, 226, 218, a_line), width=1)
+    # 极细网格：在着色网格上双线性插值出 2 倍密度丝线，不增加面片数
+    fine = 2 * (n - 1)
+    for ii in range(fine + 1):
+        i0, fi = divmod(ii, 2)
+        f = 0.5 * fi
+        i0 = min(i0, n - 1)
+        i1 = min(i0 + 1, n - 1)
+        pts = []
+        for jj in range(fine + 1):
+            j0, fj = divmod(jj, 2)
+            g = 0.5 * fj
+            j0 = min(j0, n - 1)
+            j1 = min(j0 + 1, n - 1)
+            p = ((1 - f) * (1 - g) * P[i0, j0] + f * (1 - g) * P[i1, j0]
+                 + (1 - f) * g * P[i0, j1] + f * g * P[i1, j1])
+            pts.append(tuple(p))
+        depth = float(np.mean(Ydepth[i0, :]))
+        a_line = int(alpha * (0.09 + 0.12 * (depth + span_s) / (2 * span_s)))
+        d.line(pts, fill=(206, 244, 232, a_line), width=1)
+    for jj in range(fine + 1):
+        j0, fj = divmod(jj, 2)
+        g = 0.5 * fj
+        j0 = min(j0, n - 1)
+        j1 = min(j0 + 1, n - 1)
+        pts = []
+        for ii in range(fine + 1):
+            i0, fi = divmod(ii, 2)
+            f = 0.5 * fi
+            i0 = min(i0, n - 1)
+            i1 = min(i0 + 1, n - 1)
+            p = ((1 - f) * (1 - g) * P[i0, j0] + f * (1 - g) * P[i1, j0]
+                 + (1 - f) * g * P[i0, j1] + f * g * P[i1, j1])
+            pts.append(tuple(p))
+        depth = float(np.mean(Ydepth[:, j0]))
+        a_line = int(alpha * (0.09 + 0.12 * (depth + span_s) / (2 * span_s)))
+        d.line(pts, fill=(206, 244, 232, a_line), width=1)
 
     # 曲面边界轮廓提亮，保持立体剪影
     border = ([tuple(P[0, j]) for j in range(n)]
@@ -333,38 +430,45 @@ def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
 def render_frame(t: float) -> Image.Image:
     img = Image.new("RGBA", (RES_W, RES_H), (*BG_RGB, 255))
     d = ImageDraw.Draw(img, "RGBA")
-    zw = zoom_weight(t)
-    kind = active_kind(t)
+    lay = layout(t)
     labels = {"laplace": "Laplace", "heat": "heat", "wave": "wave"}
 
-    # 三格底稿（淡出）——贴近原片：标签在上，大曲面居中，公式在下
-    if zw < 0.995:
-        a3 = int(255 * (1 - zw))
+    def zoom_of(k):
+        w = lay[k][2]
+        return float(np.clip((w - TRIO_SIZE[0]) /
+                             (CLOSE_SIZE[0] - TRIO_SIZE[0]), 0.0, 1.0))
+
+    # 面板分隔线随镜头推进淡出
+    sep = int(255 * (1.0 - max(zoom_of(k) for k in TRIO_KINDS)))
+    if sep > 2:
         for x in (365, 715):
-            d.line([(x, 448), (x, 1010)], fill=(*C_GRID_DIM, a3), width=1)
-        for i, k in enumerate(("laplace", "heat", "wave")):
-            cx = 195 + i * 350
-            box = d.textbbox((0, 0), labels[k], font=PIX_LABEL)
-            d.text((cx - (box[2] - box[0]) / 2, 430), labels[k],
-                   font=PIX_LABEL, fill=(*C_TEXT, a3))
-            draw_surface(img, k, cx, 700, 280, 380, t, a3, n=34)
-            paste_formula(img, k, cx, 966, 44, a3)
+            d.line([(x, 448), (x, 1010)], fill=(*C_GRID_DIM, sep), width=1)
 
-    # 单格特写（淡入）
-    if zw > 0.005 and kind is not None:
-        a1 = int(255 * zw)
-        box = d.textbbox((0, 0), labels[kind], font=PIX_LABEL_BIG)
-        d.text((RES_W // 2 - (box[2] - box[0]) / 2, 320), labels[kind],
-               font=PIX_LABEL_BIG, fill=(*C_TEXT, a1))
-        draw_surface(img, kind, RES_W // 2, 730, 760, 580, t, a1, n=44)
-        paste_formula(img, kind, RES_W // 2, 1120, 64, a1)
+    # 每个面板的位置/尺寸连续插值 → 镜头推进，而不是交叉淡化
+    for k in TRIO_KINDS:
+        cx, cy, w, h, al, n = lay[k]
+        if al <= 0.005:
+            continue
+        a = int(255 * al)
+        z = zoom_of(k)
+        font = PIX_LABEL if z < 0.5 else PIX_LABEL_BIG
+        box = d.textbbox((0, 0), labels[k], font=font)
+        ly = cy - (270.0 * (1 - z) + 410.0 * z)
+        d.text((cx - (box[2] - box[0]) / 2, ly), labels[k],
+               font=font, fill=(*C_TEXT, a))
+        draw_surface(img, k, cx, cy, w, h, t, a, n=int(n))
+        paste_label_formula(img, k, cx, cy + 266.0 * (1 - z) + 390.0 * z,
+                            44 + 20 * z, a)
 
-    # 中文讲述行：收敛为底部一行小字，不抢原片的极简构图
+    # 中文讲述行：跟随阶段切换，缩放阶段沿用目标方程说明
     name, _ = phase_info(t)
-    _, text, col = next(n for n in NARR if n[0] == name)
+    key = {"zoom_lap": "laplace", "zoom_heat": "heat",
+           "zoom_wave": "wave", "unzoom": "trio2"}.get(name, name)
+    _, text, col = next(item for item in NARR if item[0] == key)
     box = d.textbbox((0, 0), text, font=PIX_CN_SMALL)
     d.text((RES_W // 2 - (box[2] - box[0]) / 2, 1252), text,
            font=PIX_CN_SMALL, fill=(*col, 205))
+    img.alpha_composite(VIGNETTE)
     return img
 
 

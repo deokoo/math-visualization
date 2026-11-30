@@ -12,7 +12,7 @@ if not cands:
     raise SystemExit("找不到预览视频")
 SRC = cands[-1]
 OUT = HERE / "preview_check.jpg"
-TIMES = [0.8, 2.4, 4.6, 6.4, 8.2, 9.8, 11.6, 13.4, 15.0, 17.0, 19.8, 21.4]
+TIMES = [1.0, 4.0, 5.5, 7.0, 10.0, 11.5, 13.5, 15.5, 16.5, 19.0, 22.5, 28.0]
 
 frames = []
 for i, t in enumerate(TIMES):
