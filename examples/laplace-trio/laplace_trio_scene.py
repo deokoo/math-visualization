@@ -220,45 +220,64 @@ def draw_surface(img: Image.Image, kind: str, cx: float, cy: float,
         return (cx + X * sx_scale,
                 cy + Y * sy_scale * 0.46 - z * h * 0.36)
 
-    # 底面：暗琥珀色细等高线（Laplace 双曲线 / heat & wave 同心圆）
-    base_z = -0.04
-    cont_color = (178, 112, 76) if kind == "heat" else (148, 110, 86)
-    for level in (0.14, 0.27, 0.40, 0.53, 0.66, 0.79, 0.92):
-        segs = []
-        if kind == "laplace":
+    # 底面：原片的关键特征是「悬浮在曲面下方的投影平面」，必须拉开高度差
+    base_z = -0.62
+    plane_gray = (168, 164, 154)
+    plane_warm = (182, 114, 82)
+
+    if kind == "laplace":
+        # 两族双曲线铺满整个投影菱形：x²−y²=c（灰）与 y²−x²=c（暖）
+        for level in (0.06, 0.13, 0.22, 0.33, 0.46, 0.61, 0.78, 0.97):
             for sgn in (-1, 1):
                 seg = []
-                for i in range(121):
-                    xx = -span + 2 * span * i / 120
-                    yy2 = xx * xx - level
-                    if yy2 < 0:
+                for i in range(161):
+                    xx = -span + 2 * span * i / 160
+                    v = xx * xx - level
+                    if v < 0:
                         continue
-                    yy = sgn * math.sqrt(yy2)
+                    yy = sgn * math.sqrt(v)
                     if abs(yy) > span:
                         continue
                     seg.append(proj(xx, yy, base_z))
                 if len(seg) > 1:
-                    segs.append(seg)
-        else:
+                    d.line(seg, fill=(*plane_gray, int(alpha * 0.52)), width=1)
+            for sgn in (-1, 1):
+                seg = []
+                for i in range(161):
+                    yy = -span + 2 * span * i / 160
+                    v = yy * yy - level
+                    if v < 0:
+                        continue
+                    xx = sgn * math.sqrt(v)
+                    if abs(xx) > span:
+                        continue
+                    seg.append(proj(xx, yy, base_z))
+                if len(seg) > 1:
+                    d.line(seg, fill=(*plane_warm, int(alpha * 0.44)), width=1)
+    else:
+        # heat 是明亮的橙色同心圆，wave 是灰白同心圆
+        col = (238, 120, 66) if kind == "heat" else plane_gray
+        rings = 10 if kind == "heat" else 8
+        for k in range(1, rings + 1):
+            rr = span * 0.09 + span * 0.88 * k / rings
             seg = []
-            rr = level * 1.08
-            for i in range(121):
-                th = 2 * math.pi * i / 120
+            for i in range(161):
+                th = 2 * math.pi * i / 160
                 xx, yy = rr * math.cos(th), rr * math.sin(th)
                 if abs(xx) <= span and abs(yy) <= span:
                     seg.append(proj(xx, yy, base_z))
             if len(seg) > 1:
-                segs.append(seg)
-        for seg in segs:
-            d.line(seg, fill=(*cont_color, int(alpha * 0.58)), width=1)
+                d.line(seg + [seg[0]],
+                       fill=(*col, int(alpha * (0.88 if kind == "heat" else 0.58))),
+                       width=2 if kind == "heat" else 1)
 
-    # 底面菱形边框与中心十字线（原片的平面参考线）
+    # 投影平面的菱形边框（清晰但细）
     corners = [proj(-span, -span, base_z), proj(span, -span, base_z),
                proj(span, span, base_z), proj(-span, span, base_z)]
-    d.line(corners + [corners[0]], fill=(*cont_color, int(alpha * 0.42)), width=1)
+    d.line(corners + [corners[0]], fill=(*plane_gray, int(alpha * 0.58)), width=1)
     for a0, b0, a1, b1 in ((-span, 0, span, 0), (0, -span, 0, span)):
         d.line([proj(a0, b0, base_z), proj(a1, b1, base_z)],
-               fill=(*cont_color, int(alpha * 0.20)), width=1)
+               fill=(*plane_gray, int(alpha * 0.16)), width=1)
 
     # 采样曲面与投影
     Z = np.array([[z_value(kind, float(x), float(y), t) for y in ys] for x in xs])
