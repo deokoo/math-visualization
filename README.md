@@ -4,7 +4,7 @@
 
 > Python/Manim math animations: one new visualization every day, rendered offline without LaTeX, each with its own non-looping synthesized score.
 
-## 已收录作品（22）
+## 已收录作品（23）
 
 主表只做索引，**每个案例的详细说明（公式链、分镜、技术要点、运行命令）都在各自的 `examples/<主题>/README.md` 里**，新增案例时只加一行，主 README 不会越写越长。
 
@@ -32,6 +32,7 @@
 | 20 | 混沌与动力系统 | 八面板仪表盘：洛伦兹蝴蝶、倍周期分岔、极限环、双摆、曼德博分形同时演化 | [README](examples/chaos-dashboard/README.md) |
 | 21 | 等离子体状态智能调节 | 离子束线设备 LSTM+EKF 融合八格：设备剖面、EKF估计、LSTM门控、加权融合、多步预测、闭环响应 | [README](examples/plasma-control/README.md) |
 | 22 | 拉格朗日乘数法 | 等高线推到单位圆上首次相切，∇f=λ∇g 给出 x=±y 与四个对称极值 | [README](examples/lagrange-multiplier/README.md) |
+| 23 | 拉普拉斯算子与三大方程 | 三格曲面对照 Laplace/heat/wave：零、一阶、二阶时间导数给出三种命运 | [README](examples/laplace-trio/README.md) |
 
 后续会持续加入更多数学可视化主题（线性代数、微分方程、离散数学、组合数学等），每日一篇。
 
