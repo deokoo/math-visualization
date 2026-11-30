@@ -145,6 +145,66 @@ def paste_chain(img: Image.Image, center_x: float, top_y: float,
     img.alpha_composite(tile, (int(center_x - w / 2), int(top_y)))
 
 
+def _math_tile(expr: str, px: int, height: float, alpha: int = 255) -> Image.Image:
+    """按目标高度缩放 mathtext PNG，并施加透明度。"""
+    src = math_png(expr, px)
+    h = max(1, int(round(height)))
+    w = max(1, int(src.width * h / src.height))
+    tile = src.resize((w, h), Image.Resampling.LANCZOS)
+    if alpha < 255:
+        tile = tile.copy()
+        tile.putalpha(tile.getchannel("A").point(lambda v: v * alpha // 255))
+    return tile
+
+
+def draw_hessian_matrix(img: Image.Image, center_x: float, top_y: float,
+                        alpha: int = 255):
+    """在标题下方的固定空白区画出 2×2 海森矩阵与 D=det H。"""
+    d = ImageDraw.Draw(img, "RGBA")
+    entry_h = 46
+    entries = ((r"$f_{xx}$", r"$f_{xy}$"),
+               (r"$f_{yx}$", r"$f_{yy}$"))
+    tiles = [[_math_tile(e, 30, entry_h, alpha) for e in row] for row in entries]
+    col_w = max(max(t.width for t in row) for row in tiles)
+    row_gap, col_gap = 10, 26
+    grid_w = 2 * col_w + col_gap
+    grid_h = 2 * entry_h + row_gap
+
+    h_tile = _math_tile(r"$H=$", 30, entry_h, alpha)
+    grid_x = center_x - (h_tile.width + 24 + 14 + grid_w + 14) / 2 \
+        + h_tile.width + 24 + 14
+    x0 = grid_x - h_tile.width - 24
+    img.alpha_composite(h_tile, (int(x0), int(top_y + (entry_h - h_tile.height) / 2)))
+
+    y_top = top_y + 1
+    y_bot = top_y + grid_h - 1
+    bx_l = grid_x - 7
+    bx_r = grid_x + grid_w + 7
+    d.line([(bx_l, y_top), (bx_l, y_bot)],
+           fill=(*C_TEXT, int(alpha * 0.78)), width=2)
+    d.line([(bx_l, y_top), (bx_l + 8, y_top)],
+           fill=(*C_TEXT, int(alpha * 0.78)), width=2)
+    d.line([(bx_l, y_bot), (bx_l + 8, y_bot)],
+           fill=(*C_TEXT, int(alpha * 0.78)), width=2)
+    d.line([(bx_r, y_top), (bx_r, y_bot)],
+           fill=(*C_TEXT, int(alpha * 0.78)), width=2)
+    d.line([(bx_r - 8, y_top), (bx_r, y_top)],
+           fill=(*C_TEXT, int(alpha * 0.78)), width=2)
+    d.line([(bx_r - 8, y_bot), (bx_r, y_bot)],
+           fill=(*C_TEXT, int(alpha * 0.78)), width=2)
+
+    for i in range(2):
+        for j in range(2):
+            t = tiles[i][j]
+            tx = grid_x + j * (col_w + col_gap) + (col_w - t.width) / 2
+            ty = top_y + i * (entry_h + row_gap) + (entry_h - t.height) / 2
+            img.alpha_composite(t, (int(tx), int(ty)))
+
+    det = _math_tile(r"$D=\det H$", 25, 28, int(alpha * 0.82))
+    img.alpha_composite(det, (int(center_x - det.width / 2),
+                              int(top_y + grid_h + 12)))
+
+
 def text_img(text: str, px: int, color=C_TEXT, height=0.3) -> ImageMobject:
     img = Image.new("RGBA", (1900, 200), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -190,7 +250,7 @@ NARR = [
     ("min",     "D>0 且 f_xx>0：沿任何方向都向上弯，是局部极小值", C_CYAN),
     ("max",     "D>0 且 f_xx<0：沿任何方向都向下弯，是局部极大值", C_ORANGE),
     ("saddle",  "D<0：两个方向一上一下，是鞍点，驻点却不是极值", C_CYAN),
-    ("trio2",   "判别式 D=f_xx·f_yy−f_xy² 的正负，把驻点分成三种命运", C_TEXT),
+    ("trio2",   "海森矩阵的行列式 D=det H，把驻点分成三种命运", C_TEXT),
 ]
 
 KINDS = ("min", "max", "saddle")
@@ -450,6 +510,9 @@ def render_frame(t: float) -> Image.Image:
         for x in (365, 715):
             d.line([(x, 448), (x, 1010)], fill=(*C_GRID_DIM, sep), width=1)
 
+    # 海森矩阵固定在标题下方的空白区，不随镜头推进移动
+    draw_hessian_matrix(img, RES_W // 2, 108)
+
     for k in KINDS:
         cx, cy, w, h, al, n = lay[k]
         if al <= 0.005:
@@ -458,7 +521,7 @@ def render_frame(t: float) -> Image.Image:
         z = zoom_of(k)
         font = PIX_LABEL if z < 0.5 else PIX_LABEL_HUGE
         box = d.textbbox((0, 0), labels[k], font=font)
-        ly = cy - (270.0 * (1 - z) + 320.0 * z)
+        ly = cy - (270.0 * (1 - z) + 245.0 * z)
         d.text((cx - (box[2] - box[0]) / 2, ly), labels[k],
                font=font, fill=(*C_TEXT, a))
         draw_surface(img, k, cx, cy, w, h, t, a, n=int(n))
