@@ -40,6 +40,7 @@
 | 28 | 柯西中值定理 | **风格 D 双面板**：左参数弧割线 df/dg、右导数比游标，两斜率在 c=14/9 处相等 | [README](examples/cauchy-mvt/README.md) |
 | 29 | 极小曲面（悬链面） | **风格 B 曲面复刻**：薄荷实心悬链面+琥珀等高线，κθ=−1 与 κz=+1 相加为零，H=0 不是没有弯曲而是互相抵消 | [README](examples/minimal-surface/README.md) |
 | 30 | 黎曼和 | **风格 A 公式链**：n 个窄矩形左端点累加，红色斜纹标出被丢掉的误差，Sn 从 5.75 逼近 20/3 | [README](examples/riemann-sum/README.md) |
+| 31 | 火箭发射动力学 | **风格 A 公式链**：恒定推力 F=7.60 MN，燃料每秒烧 2.50 t，液位下降 + 力图 F/mg/合力 + a-t 曲线游标，a 从 4.0 涨到 40.9 | [README](examples/rocket-ascent/README.md) |
 
 后续会持续加入更多数学可视化主题（线性代数、微分方程、离散数学、组合数学等），每日一篇。
 
