@@ -4,7 +4,7 @@
 
 > Python/Manim math animations: one new visualization every day, rendered offline without LaTeX, each with its own non-looping synthesized score.
 
-## 已收录作品（26）
+## 已收录作品（30 · 四风格轮换）
 
 主表只做索引，**每个案例的详细说明（公式链、分镜、技术要点、运行命令）都在各自的 `examples/<主题>/README.md` 里**，新增案例时只加一行，主 README 不会越写越长。
 
@@ -36,6 +36,10 @@
 | 24 | 二元函数极值与海森矩阵 | 极小碗/极大帽/鞍点三张实心曲面，镜头推进特写；判别式 D 的正负决定驻点命运 | [README](examples/hessian/README.md) |
 | 25 | 洛必达法则 | 0/0 处把镜头推到交点：曲线变成切线，斜率 0.5 与 1 之比给出极限 1/2 | [README](examples/lhopital-rule/README.md) |
 | 26 | 牛顿迭代法 | 曲线上作切线、交点当新猜测：2→1.5→1.41667→1.414216，误差每步平方逼近 √2 | [README](examples/newton-method/README.md) |
+| 27 | 无穷级数收敛性图鉴 | **风格 C 仪表盘**：几何/p/调和/交错/比值/积分/柯西凝聚/傅里叶 Gibbs 八格并行，指数推过 1 部分和才躺平 | [README](examples/infinite-series/README.md) |
+| 28 | 柯西中值定理 | **风格 D 双面板**：左参数弧割线 df/dg、右导数比游标，两斜率在 c=14/9 处相等 | [README](examples/cauchy-mvt/README.md) |
+| 29 | 极小曲面（悬链面） | **风格 B 曲面复刻**：薄荷实心悬链面+琥珀等高线，κθ=−1 与 κz=+1 相加为零，H=0 不是没有弯曲而是互相抵消 | [README](examples/minimal-surface/README.md) |
+| 30 | 黎曼和 | **风格 A 公式链**：n 个窄矩形左端点累加，红色斜纹标出被丢掉的误差，Sn 从 5.75 逼近 20/3 | [README](examples/riemann-sum/README.md) |
 
 后续会持续加入更多数学可视化主题（线性代数、微分方程、离散数学、组合数学等），每日一篇。
 
