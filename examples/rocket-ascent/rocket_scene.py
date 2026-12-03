@@ -7,8 +7,14 @@
 T+160s 熄火时 m=150 t、a=40.9 m/s²（起飞 10 倍）、v=2380 m/s。
 
 版式（AIMaker-Lab 风格 A）：暗底 #101113、双语标题常亮、固定公式链
-全程不动只高亮当前行；主画布四区块 = 火箭剖面（液位下降 + 恒定火焰）
-+ 发动机舱特写 + 力图（F 恒定 / mg 缩短 / resultant 增长）+ a–t 曲线游标。
+全程不动只高亮当前行；主画布四区块：
+  左上 火箭发射升空（相机跟随：点火渐强 / 粉红多层羽流 / 塔架·地面·云层
+       向下退去 / 速度线 / 烟雾 / ALT 高度读数 / 燃料液位下降）
+  右上 发动机舱推进动画（贮箱液位下降 / 主管·总管·支管液滴下流 /
+       涡轮泵叶轮旋转 / 三喷口火焰错相脉动 / 压力表指针摆动）
+  左下 力图（F 恒定 / mg 缩短 / resultant 增长）
+  右下 a–t 曲线游标
+熄火时：羽流熄灭、ENGINES OFF、流动冻结、TANKS EMPTY、指针归零、F=0。
 
 1080x1350 / 30fps / 22.0s。中文用 msyh.ttc 预渲染，公式为 mathtext PNG。
 
@@ -300,97 +306,345 @@ def arrow(d, x, y0, y1, color, width=4, head=13):
 
 
 def draw_rocket(img, t):
-    """左上：火箭剖面 + 燃料液位 + 恒定推力火焰 + 英文标注。"""
+    """左上：火箭发射升空（相机跟随）。
+
+    参考片的关键动态不是「火箭往上飞」，而是「世界往下退」：点火抖动 →
+    离塔 → 发射塔架 / 地面 / 云层持续向下退出画面、速度线随 v 增大变密、
+    一束大而柔和的粉红羽流始终喷射、燃料液位下降、起飞烟雾扩散。
+    火箭本体保持画面中部，靠环境相对运动表现升空。
+    """
     d = ScaledDraw(img, SS)
-    cx = 158
-    # 外壳
-    d.polygon([(cx, 22), (cx - 44, 92), (cx + 44, 92)],
-              fill=(*C_GRID, 255), outline=(*C_TEXT, 210), width=2)
-    d.rectangle([cx - 44, 92, cx + 44, 292],
-                fill=(38, 40, 44, 255), outline=(*C_TEXT, 210), width=2)
-    # 级间段
-    d.line([(cx - 44, 132), (cx + 44, 132)], fill=(*C_GRID, 255), width=2)
-    d.line([(cx - 44, 196), (cx + 44, 196)], fill=(*C_GRID, 255), width=2)
+    X0, X1, Y0, Y1 = 16, 292, 20, 340
+    Tc = T_of(t)
+    running = t < 17.5
+    frac = float(np.clip(fuel_frac(Tc), 0.0, 1.0))
+    v_frac = float(np.clip(speed(Tc) / 2380.0, 0.0, 1.0))
 
-    # 燃料区 y 100~270（液氧上 / 煤油下），液面随剩余推进剂下降
-    # 注意：物理函数需燃烧时间 T_of(t)，不是视频时间 t
-    TOP, BOT = 100.0, 270.0
-    frac = float(np.clip(fuel_frac(T_of(t)), 0.0, 1.0))
-    level = BOT - (BOT - TOP) * frac
-    for yy in range(int(level), int(BOT)):
-        col = C_BLUE if yy < 185 else C_AMBER
-        d.line([(cx - 38, yy), (cx + 38, yy)], fill=(*col, 205), width=1)
-    d.line([(cx - 38, level), (cx + 38, level)], fill=(*C_TEXT, 235), width=2)
-    # 空腔斜纹（露出部分）
-    if level > TOP + 2:
-        for xx in range(int(cx - 36), int(cx + 36), 9):
-            d.line([(xx, TOP + 3), (xx + 12, level - 3)],
-                   fill=(*C_GRID_DIM, 120), width=1)
+    def altitude_km(T):
+        if T <= 0:
+            return 0.0
+        m = M0 - MDOT * T
+        # h = u[T - (m/mdot) ln(m0/m)] - 0.5 g T^2
+        return (V_EXIT * (T - (m / MDOT) * math.log(M0 / m))
+                - 0.5 * G_ACC * T * T) / 1000.0
 
-    # 9 台发动机（简化为 5 个喷口）
-    for i in range(5):
-        ex = cx - 34 + i * 17
-        d.polygon([(ex - 7, 292), (ex + 7, 292), (ex + 10, 312), (ex - 10, 312)],
-                  fill=(90, 84, 78, 255), outline=(*C_TEXT, 160), width=1)
+    climb = smooth(float(np.clip((t - 2.0) / 13.0, 0.0, 1.0)))
+    jitter = 0.0
+    if 1.8 <= t < 5.0:
+        jitter = 1.7 * math.sin(2 * math.pi * 8.5 * t) * (1.0 - (t - 1.8) / 3.2)
+    cx = 104.0 + jitter
+    rise = 18.0 * climb
+    # 点火渐强：待发段短焰，T+2 后羽流完全展开
+    ignite = smooth(float(np.clip((t - 1.6) / 0.8, 0.0, 1.0)))
 
-    # 推力火焰：长度恒定（Same thrust all the way up），不超过 y=346
-    if t < 17.5:
-        flen = 32 + 3 * math.sin(2 * math.pi * 3.1 * t)
-        for k in range(4):
-            w = 44 - k * 7
-            d.polygon([(cx - w, 312), (cx + w, 312),
-                       (cx + w * 0.42, 312 + flen - k * 5),
-                       (cx - w * 0.42, 312 + flen - k * 5)],
-                      fill=(*C_RED, 52 + k * 22))
+    # ---------- 背景：滚动云层（随升空向下退出）----------
+    cloud_shift = climb * 300.0
+    for bx, by, bw in [(46, 64, 40), (232, 150, 34), (52, 190, 36), (228, 252, 34)]:
+        yy = by + cloud_shift
+        if Y0 - 16 < yy < Y1 - 12:
+            for k in range(4):
+                ins = k * 1.5
+                d.ellipse([bx - bw / 2 + ins, yy - 9 + ins,
+                           bx + bw / 2 - ins, yy + 9 - ins],
+                          fill=(36 + k * 4, 39 + k * 4, 44 + k * 4, 255))
+
+    # ---------- 速度线：速度越大，越长越密 ----------
+    n_lines = 5 + int(4 * v_frac)
+    for i in range(n_lines):
+        lx = 26 + (i * 47) % 250
+        ly = Y0 + ((t * (70 + 150 * v_frac) + i * 61) % 300)
+        ll = 8 + 16 * v_frac
+        if ly + ll < Y1 - 2:
+            d.line([(lx, ly), (lx, ly + ll)], fill=(58, 62, 68, 255), width=1)
+
+    # ---------- 发射塔架：整体向下退去，离塔后彻底淡出（不越界到力图区）----------
+    tower_off = climb * 420.0
+    tx0, tx1 = 246, 280
+    tyA = Y0 + 6 + tower_off
+    tyB = min(Y1 - 4, Y1 - 8 + tower_off)
+    if tyA < Y1 - 20 and climb < 0.60:
+        fade = float(np.clip(1.0 - climb / 0.60, 0.0, 1.0))
+        col_t = (int(30 + 66 * fade), int(33 + 69 * fade),
+                 int(37 + 73 * fade), 255)
+        d.line([(tx0, tyA), (tx0, tyB)], fill=col_t, width=3)
+        d.line([(tx1, tyA), (tx1, tyB)], fill=col_t, width=3)
+        yy = tyA
+        while yy < tyB:
+            d.line([(tx0, yy), (tx1, min(yy + 20, tyB))], fill=col_t, width=1)
+            d.line([(tx1, yy), (tx0, min(yy + 20, tyB))], fill=col_t, width=1)
+            yy += 20
+        if climb < 0.30:  # 起飞前脐带摆杆仍连着箭体
+            for arm_y in (120 + tower_off, 154 + tower_off):
+                if arm_y < Y1 - 4:
+                    d.line([(tx0, arm_y), (cx + 34, arm_y)], fill=col_t, width=2)
+
+    # ---------- 地面 / 发射台：向下退去 ----------
+    gy = 300 + climb * 56
+    if gy < Y1 - 2:
+        d.line([(X0 + 4, gy), (X1 - 4, gy)], fill=(76, 80, 84, 255), width=2)
+        gx = X0 + 10
+        while gx < X1 - 8:
+            d.line([(gx, gy), (gx - 6, min(gy + 12, Y1 - 2))],
+                   fill=(44, 47, 51, 255), width=1)
+            gx += 16
+
+    # ---------- 起飞烟雾：喷口下方两侧扩散 ----------
+    if 1.8 < t < 7.0:
+        sa = 1.0 - (t - 1.8) / 5.2
+        rr = (1 - sa) * 68
+        for k in range(6):
+            ang = math.pi * (0.15 + 0.7 * k / 5)
+            sx = cx + math.cos(ang) * rr * (1 if k % 2 == 0 else -1)
+            sy = 298 + math.sin(ang) * 8
+            sr = 10 + 13 * (1 - sa)
+            col = (int(48 + 24 * sa), int(50 + 24 * sa), int(56 + 24 * sa))
+            d.ellipse([sx - sr, sy - sr * 0.6, sx + sr, sy + sr * 0.6],
+                      fill=(*col, 255))
+
+    # ---------- 柔和粉红羽流：多层同心梯形，外暗内亮 ----------
+    noz_y = 282 - rise
+    if running:
+        pulse = 0.5 + 0.5 * math.sin(2 * math.pi * 2.6 * t)
+        plen = (30 + 5 * pulse) * (1.0 + 0.22 * climb) * (0.30 + 0.70 * ignite)
+        layers = [
+            (1.00, (120, 52, 62)),
+            (0.80, (168, 68, 78)),
+            (0.60, (206, 92, 96)),
+            (0.40, (232, 128, 122)),
+            (0.22, (248, 176, 158)),
+            (0.10, (255, 228, 208)),
+        ]
+        for sc, col in layers:
+            topw = 15 * sc + 4
+            botw = 62 * sc
+            ly = noz_y + plen * (0.55 + 0.45 * sc)
+            d.polygon([(cx - topw, noz_y), (cx + topw, noz_y),
+                       (cx + botw, ly), (cx - botw, ly)], fill=(*col, 255))
+        # 马赫环：羽流内的亮激波节，随时间轻微上下移动
+        for m in range(3):
+            my = noz_y + 8 + m * 9 + 2 * math.sin(2 * math.pi * 1.3 * t + m)
+            mw = 14 + m * 9
+            d.line([(cx - mw, my), (cx + mw, my)],
+                   fill=(255, 216, 196, 205), width=2)
     else:
-        d.text((cx - 34, 320), "ENGINES OFF", font=PIX_FONT_S, fill=(*C_GRID, 255))
+        d.text((cx - 34, 292), "ENGINES OFF",
+               font=PIX_FONT_S, fill=(*C_GRID, 255))
 
-    # 英文标注 + 引线（短标签，避免压到右侧发动机舱框线）
+    # ---------- 火箭本体（剖面）----------
+    top = 30 - rise
+    d.polygon([(cx, top), (cx - 34, top + 48), (cx + 34, top + 48)],
+              fill=(*C_GRID, 255), outline=(*C_TEXT, 220), width=2)
+    d.rectangle([cx - 34, top + 48, cx + 34, 262 - rise],
+                fill=(38, 40, 44, 255), outline=(*C_TEXT, 220), width=2)
+    d.line([(cx - 34, 96 - rise), (cx + 34, 96 - rise)],
+           fill=(*C_GRID, 255), width=2)
+    d.line([(cx - 34, 186 - rise), (cx + 34, 186 - rise)],
+           fill=(*C_GRID, 255), width=2)
+
+    FTOP, FBOT = 104.0 - rise, 256.0 - rise
+    level = FBOT - (FBOT - FTOP) * frac
+    for yy2 in range(int(level), int(FBOT)):
+        col = C_BLUE if yy2 < 186 - rise else C_AMBER
+        d.line([(cx - 29, yy2), (cx + 29, yy2)], fill=(*col, 210), width=1)
+    d.line([(cx - 29, level), (cx + 29, level)], fill=(*C_TEXT, 240), width=2)
+    if level > FTOP + 2:  # 空腔斜纹
+        xx = cx - 27
+        while xx < cx + 27:
+            d.line([(xx, FTOP + 3), (xx + 12, level - 3)],
+                   fill=(*C_GRID_DIM, 130), width=1)
+            xx += 9
+    for i in range(5):  # 9 台发动机（简化 5 喷口）
+        ex = cx - 27 + i * 13.5
+        d.polygon([(ex - 6, 262 - rise), (ex + 6, 262 - rise),
+                   (ex + 9, 282 - rise), (ex - 9, 282 - rise)],
+                  fill=(90, 84, 78, 255), outline=(*C_TEXT, 170), width=1)
+
+    # ---------- 英文标注 + 引线 ----------
     labels = [
-        (92, "fairing", 226),
-        (160, "liquid O2", 226),
-        (232, "kerosene", 226),
-        (301, "9 engines", 226),
+        (top + 20, "fairing"),
+        (110 - rise, "2nd stage"),
+        (150 - rise, "liquid O2"),
+        (214 - rise, "kerosene"),
+        (272 - rise, "9 engines"),
     ]
-    for yy, lab, lx in labels:
-        d.line([(cx + 44, yy), (lx - 8, yy)], fill=(*C_GRID, 215), width=1)
-        d.text((lx, yy - 8), lab, font=PIX_FONT_S, fill=(*C_GRID, 255))
+    for yy2, lab in labels:
+        d.line([(cx + 34, yy2), (140, yy2)], fill=(*C_GRID, 200), width=1)
+        d.text((144, yy2 - 8), lab, font=PIX_FONT_S, fill=(*C_GRID, 255))
+
+    # ---------- 起飞瞬间标记 ----------
+    if 1.9 < t < 4.6:
+        arrow(d, 172, 254, 232, C_RED, width=3, head=8)
+        d.text((180, 232), "LIFTOFF", font=PIX_FONT_B, fill=(*C_RED, 245))
+    # 高度读数（左下，随燃烧时间自洽）
+    d.text((X0 + 8, Y1 - 16), f"ALT {altitude_km(Tc):.0f} km",
+           font=PIX_FONT_S, fill=(*C_CYAN, 245))
 
 
 def draw_engine_bay(img, t):
-    """右上：发动机舱剖视特写（参考片 A 区）。"""
+    """右上：发动机舱剖视 + 推进剂流动动画。
+
+    参考片 A 区动态：金色贮箱液位下降、蓝色主管内推进剂液滴下流、
+    涡轮泵叶轮旋转、支管分流到 3 个喷口、喷口粉红/白火焰脉动、
+    chamber pressure 压力表指针摆动；熄火时全部停转、火焰熄灭。
+    """
     d = ScaledDraw(img, SS)
     X0, X1, Y0, Y1 = 300, 976, 20, 316
-    d.rectangle([X0, Y0, X1, Y1], outline=(*C_GRID, 200), width=2)
+    Tc = T_of(t)
+    running = t < 17.5
+    frac = float(np.clip(fuel_frac(Tc), 0.0, 1.0))
+    a_now = accel(Tc)
+    spin = 2 * math.pi * 1.15 * (t if running else 17.5)
+    flow = (t * 1.05) % 1.0 if running else 0.0
+    ignite = smooth(float(np.clip((t - 1.6) / 0.8, 0.0, 1.0)))
+
+    d.rectangle([X0, Y0, X1, Y1], outline=(*C_GRID, 190), width=2)
     d.rectangle([X0, Y0, X0 + 250, Y0 + 26], fill=(30, 32, 36, 255))
     d.text((X0 + 10, Y0 + 5), "A   ENGINE BAY (cut open)",
            font=PIX_FONT_B, fill=(*C_TEXT, 240))
+    d.text((X1 - 156, Y0 + 5),
+           "PROPELLANT FLOW" if running else "FLOW OFFLINE",
+           font=PIX_FONT_S,
+           fill=(*C_CYAN, 235) if running else (*C_GRID, 235))
 
-    # 顶部燃料箱底（截顶圆角：上平下弧，非飞碟椭圆）
-    tx0, tx1, ty0, ty1 = X0 + 46, X1 - 200, Y0 + 28, Y0 + 100
-    d.rectangle([tx0, ty0, tx1, ty1 - 26], fill=(*C_AMBER, 175))
-    d.pieslice([tx0, ty1 - 52, tx1, ty1], 0, 180, fill=(*C_AMBER, 175))
-    d.line([(tx0, ty0), (tx1, ty0)], fill=(*C_AMBER, 255), width=2)
-    d.arc([tx0, ty1 - 52, tx1, ty1], 0, 180, fill=(*C_AMBER, 255), width=2)
-    # 管路与涡轮泵
-    d.line([(X0 + 30, Y0 + 140), (X1 - 190, Y0 + 140)],
-           fill=(*C_GRID, 255), width=5)
-    for i in range(4):
-        px = X0 + 80 + i * 140
-        d.ellipse([px - 26, Y0 + 120, px + 26, Y0 + 172],
-                  fill=(72, 76, 82, 255), outline=(*C_TEXT, 190), width=2)
-        d.line([(px, Y0 + 172), (px, Y0 + 196)], fill=(*C_GRID, 245), width=3)
-    # 5 个喷口
-    for i in range(5):
-        px = X0 + 62 + i * 138
-        d.polygon([(px - 24, Y0 + 196), (px + 24, Y0 + 196),
-                   (px + 40, Y1 - 34), (px - 40, Y1 - 34)],
-                  fill=(96, 76, 62, 255), outline=(*C_TEXT, 150), width=1)
-        if t < 17.5:
-            d.polygon([(px - 28, Y1 - 34), (px + 28, Y1 - 34),
-                       (px, Y1 - 2)], fill=(*C_RED, 105))
-    # 压力表
-    gx, gy, gr = X1 - 92, Y0 + 108, 46
+    # ---------- 金色贮箱（上平下椭圆碗），液位随燃料下降 ----------
+    tx0, tx1 = X0 + 52, X1 - 236
+    ty0, ty1 = Y0 + 32, Y0 + 116
+    ELL = 40.0
+    yc = ty1 - ELL
+    cxm = (tx0 + tx1) / 2.0
+    HALF = (tx1 - tx0) / 2.0
+    level = ty0 + (ty1 - ty0) * (1.0 - frac)
+    for yy2 in range(int(level), int(ty1) + 1):
+        if yy2 <= yc:
+            xa, xb = tx0, tx1
+        else:
+            u = (yy2 - yc) / ELL
+            hw = HALF * math.sqrt(max(0.0, 1 - u * u))
+            xa, xb = cxm - hw, cxm + hw
+        g = (yy2 - level) / max(1.0, ty1 - level)
+        col = (int(C_AMBER[0] * (0.72 + 0.28 * g)),
+               int(C_AMBER[1] * (0.72 + 0.28 * g)),
+               int(C_AMBER[2] * (0.72 + 0.28 * g)))
+        d.line([(xa, yy2), (xb, yy2)], fill=(*col, 255), width=1)
+    d.line([(tx0, ty0), (tx0, yc)], fill=(*C_TEXT, 200), width=2)
+    d.line([(tx1, ty0), (tx1, yc)], fill=(*C_TEXT, 200), width=2)
+    d.arc([tx0, yc - ELL, tx1, yc + ELL], 0, 180,
+          fill=(*C_TEXT, 200), width=2)
+    # 液面线：按所在高度的碗形宽度收窄，避免排空时横线溢出轮廓
+    if frac > 0.005:
+        if level <= yc:
+            lxa, lxb = tx0, tx1
+        else:
+            u = (level - yc) / ELL
+            hw = HALF * math.sqrt(max(0.0, 1 - u * u))
+            lxa, lxb = cxm - hw, cxm + hw
+        d.line([(lxa, level), (lxb, level)], fill=(*C_TEXT, 235), width=2)
+    # 空腔斜纹：只画在矩形段内，短斜线不越界、不压碗形轮廓
+    hatch_bot = min(level - 3, yc - 2)
+    if hatch_bot > ty0 + 4:
+        xx = tx0 + 6
+        while xx < tx1 - 6:
+            d.line([(xx, ty0 + 4), (min(xx + 9, tx1 - 4), hatch_bot)],
+                   fill=(*C_GRID_DIM, 105), width=1)
+            xx += 15
+    if frac < 0.02:  # 贮箱排空提示
+        d.text((cxm - 52, ty0 + 22), "TANKS EMPTY",
+               font=PIX_FONT_S, fill=(*C_GRID, 235))
+
+    # ---------- 蓝色主管（贮箱底 → 涡轮泵 → 分流总管）----------
+    py = Y0 + 152
+    man_y = Y0 + 196
+    pipe_y0 = ty1
+    d.line([(cxm, pipe_y0), (cxm, py - 15)], fill=(*C_BLUE, 235), width=9)
+    d.line([(cxm, py + 15), (cxm, man_y)], fill=(*C_BLUE, 235), width=9)
+    d.line([(cxm, pipe_y0), (cxm, py - 15)], fill=(*C_CYAN, 120), width=3)
+    d.line([(cxm, py + 15), (cxm, man_y)], fill=(*C_CYAN, 120), width=3)
+
+    # 推进剂液滴：上下两段各自循环下流，亮点大且带亮芯，明显可见
+    if running:
+        for seg0, seg1, cnt in [(pipe_y0 + 5, py - 20, 2),
+                                (py + 20, man_y - 5, 2)]:
+            span = seg1 - seg0
+            for k in range(cnt):
+                ph = (flow + k / cnt) % 1.0
+                yy2 = seg0 + span * ph
+                d.ellipse([cxm - 5, yy2 - 6, cxm + 5, yy2 + 6],
+                          fill=(*C_CYAN, 235))
+                d.ellipse([cxm - 2.2, yy2 - 2.8, cxm + 2.2, yy2 + 2.8],
+                          fill=(255, 248, 228, 255))
+        # 向下流动箭头
+        for ay in (pipe_y0 + 18, py + 30):
+            d.polygon([(cxm - 6, ay), (cxm + 6, ay), (cxm, ay + 8)],
+                      fill=(*C_CYAN, 220))
+
+    # ---------- 涡轮泵：泵体 + 旋转叶轮 ----------
+    d.rounded_rectangle([cxm - 40, py - 15, cxm + 40, py + 15], radius=4,
+                        fill=(56, 60, 66, 255), outline=(*C_TEXT, 200), width=2)
+    hub = 12.0
+    d.ellipse([cxm - hub, py - hub, cxm + hub, py + hub],
+              fill=(30, 34, 40, 255), outline=(*C_CYAN, 230), width=2)
+    for k in range(6):
+        ang = spin + k * math.pi / 3
+        d.line([(cxm, py), (cxm + 10 * math.cos(ang), py + 10 * math.sin(ang))],
+               fill=(*C_CYAN, 245), width=2)
+    # 标签移到泵体左侧 + 引线（避免压住竖直主管）
+    d.line([(cxm - 42, py), (cxm - 74, py)], fill=(*C_GRID, 200), width=1)
+    d.text((cxm - 148, py - 8), "turbopump",
+           font=PIX_FONT_S, fill=(*C_GRID, 245))
+
+    # ---------- 分流总管 + 阀门块 + 支管 ----------
+    nozzles = [X0 + 120, X0 + 300, X0 + 470]
+    ntop, nbot = Y0 + 210, Y1 - 34
+    d.line([(nozzles[0], man_y), (nozzles[2], man_y)],
+           fill=(*C_GRID, 210), width=5)
+    # 总管内水平流动亮点（从中间向两侧分流）
+    if running:
+        for sgn in (-1, 1):
+            for k in range(3):
+                ph = (flow + k / 3.0) % 1.0
+                gx2 = cxm + sgn * (cxm - nozzles[0]) * ph
+                d.ellipse([gx2 - 4, man_y - 4, gx2 + 4, man_y + 4],
+                          fill=(*C_CYAN, 225))
+    for nx in nozzles:
+        d.rectangle([nx - 20, man_y - 15, nx + 20, man_y - 2],
+                    fill=(60, 64, 70, 255), outline=(*C_GRID, 160), width=1)
+        d.ellipse([nx - 5, man_y - 12, nx + 5, man_y - 5],
+                  fill=(*C_CYAN, 190))
+        d.line([(nx, man_y), (nx, ntop)], fill=(*C_BLUE, 200), width=5)
+        if running:  # 支管里的流动亮点
+            ph = (flow + nx / 900.0) % 1.0
+            yy2 = man_y + (ntop - man_y) * ph
+            d.ellipse([nx - 3.5, yy2 - 4, nx + 3.5, yy2 + 4],
+                      fill=(*C_CYAN, 255))
+
+    # ---------- 3 个钟形喷管 + 内壁竖纹 ----------
+    for nx in nozzles:
+        d.polygon([(nx - 17, ntop), (nx + 17, ntop),
+                   (nx + 34, nbot), (nx - 34, nbot)],
+                  fill=(78, 60, 50, 255), outline=(*C_TEXT, 160), width=1)
+        for k in range(-3, 4):
+            d.line([(nx + k * 5, ntop + 3), (nx + k * 10, nbot - 3)],
+                   fill=(*C_GRID_DIM, 130), width=1)
+
+    # ---------- 喷口火焰：脉动 + 随加速度增强 ----------
+    if running:
+        for j, nx in enumerate(nozzles):
+            # 三个喷口错相脉动，避免齐刷刷闪
+            fk = 0.5 + 0.5 * math.sin(2 * math.pi * 2.4 * t + j * 1.9)
+            fl = (14 + 9 * fk) * (0.66 + 0.34 * min(1.0, a_now / 40.9)) \
+                 * (0.45 + 0.55 * ignite)
+            for sc, col in [(1.0, (150, 60, 66)),
+                            (0.6, (214, 106, 104)),
+                            (0.28, (255, 216, 190))]:
+                d.polygon([(nx - 26 * sc, nbot), (nx + 26 * sc, nbot),
+                           (nx, nbot + fl * (0.55 + 0.45 * sc))],
+                          fill=(*col, 255))
+    else:
+        d.text((X0 + 20, nbot + 6), "FLOW STOPPED",
+               font=PIX_FONT_S, fill=(*C_GRID, 245))
+
+    # ---------- chamber pressure 压力表（指针摆动）----------
+    gx, gy, gr = X1 - 92, Y0 + 112, 44
     d.ellipse([gx - gr, gy - gr, gx + gr, gy + gr],
               outline=(*C_TEXT, 220), width=2)
     for k in range(9):
@@ -399,15 +653,19 @@ def draw_engine_bay(img, t):
         d.line([(gx + r0 * math.cos(ang), gy + r0 * math.sin(ang)),
                 (gx + r1 * math.cos(ang), gy + r1 * math.sin(ang))],
                fill=(*C_GRID, 245), width=1)
-    d.line([(gx, gy), (gx + 26 * math.cos(math.pi * 1.15),
-                       gy + 26 * math.sin(math.pi * 1.15))],
+    # 表盘刻度从左下 0.75π 顺时针扫到右下 2.25π；0 位在左下
+    if running:
+        # 推力恒定 → 室压恒定 97 bar，指针在中段小幅摆动
+        pang = math.pi * 1.30 + 0.07 * math.sin(2 * math.pi * 0.9 * t)
+    else:
+        pang = math.pi * 0.78   # 熄火归零：落回最低刻度（左下）
+    d.line([(gx, gy), (gx + 27 * math.cos(pang), gy + 27 * math.sin(pang))],
            fill=(*C_RED, 255), width=2)
-    d.text((gx - 34, gy + gr + 6), "chamber pressure",
+    d.ellipse([gx - 3, gy - 3, gx + 3, gy + 3], fill=(*C_TEXT, 255))
+    d.text((gx - 42, gy + gr + 6), "chamber pressure",
            font=PIX_FONT_S, fill=(*C_GRID, 255))
-    d.text((gx - 18, gy + gr + 22), "257 bar",
+    d.text((gx - 20, gy + gr + 22), ("97 bar" if running else "0 bar"),
            font=PIX_FONT, fill=(*C_TEXT, 240))
-    d.text((X0 + 20, Y0 + 108), "turbopump",
-           font=PIX_FONT_S, fill=(*C_GRID, 245))
 
 
 def draw_forces(img, t):
