@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""火箭发射动力学成片配乐 ——「TSIOLKOV-JetHammond-EMaj」
+"""火箭发射动力学成片音效 ——「ROCKET-RumbleBurn」
 
-三要素与库内旧片均不同：
-  - 调性：E 自然大调（E F# G# A B C# D#，E3=164.81）；
-          旧片只有 E 小调五声 / E 弗里几亚 / Eb 混合利底亚 / Eb 多利亚
-  - 音色：① 火箭喷流噪声（带通粉噪 + 带通中心随 a(t) 上扫，呼应恒定推力
-               但越来越亮的加速）② Hammond 拉杆风琴（分音 1/2/3/4/5/6/8
-               + Leslie 旋转多普勒）③ 电吉他过载拨弦（硬削波 + 音箱饱和）
-               三者库内均未用过
-  - 结构：等 Δv 事件流 —— 由 v(t)=ve*ln(m0/m)-gt 的等速度增量分点求 T_i，
-           再映射回视频时间；间隔随加速度增大自然变密（本片物理本身），
-           101/8 弱分组重音；全程持续演进、不循环；seed=1208
+按用户要求，把原音乐性配乐（E 大调 + Hammond 拉杆风琴 + 过载吉他 +
+等 Δv 音高事件）整体替换为**写实火箭轰鸣**：全曲无调性、无旋律、无和弦、
+无音符，只有噪声与低频结构振动。声音随本片物理时间持续演进、不循环。
 
+声层：
+  L1 低频发动机轰鸣：棕噪 + 42→58 Hz 谐波堆（1 / 2 / 3 / 4.5 倍频）
+  L2 宽带喷流：粉噪带通，中心 260→2100 Hz 随 a(t) 上扫 + 高频啸叫
+  L3 燃烧爆震：7.5→13.5 Hz chugging 振幅调制 + 等 Δv 事件分点的低频冲击
+               脉冲（间隔随加速度自然变密，即本片物理，但不含任何音高）
+  L4 点火冲击 / 熄火闷响 / 熄火后稀薄高空风声
+  L5 空气稀薄化：随燃烧进程整体音量渐弱、高频滚降（远去感）
+
+检验：与库内所有旧片波形余弦相似度 < 0.1；自身自相关峰 < 0.8（无循环）。
 用法：python add_bgm.py [input.mp4] [output.mp4]
 """
 import hashlib
+import os
 import re
 import subprocess
 import sys
@@ -47,11 +50,7 @@ def flush_log():
 
 
 SR = 44100
-ROOT = 164.81                # E3
-SCALE = [0, 2, 4, 5, 7, 9, 11]   # E 自然大调
 SEED = 1208
-BEAT = 0.205
-GROUP = 101.0 / 8.0 * BEAT   # 101/8 弱分组
 
 # 物理常量（与 precheck.py 一致）
 F_THRUST = 7.60e6
@@ -61,11 +60,6 @@ G_ACC = 9.81
 VE = F_THRUST / MDOT
 T_CUT = 160.0
 VID_T0, VID_T1 = 2.0, 17.5   # 视频内燃烧段时间窗
-
-
-def pitch(deg):
-    semi = SCALE[deg % len(SCALE)] + 12 * (deg // len(SCALE))
-    return ROOT * 2 ** (semi / 12.0)
 
 
 def accel(T):
@@ -88,26 +82,23 @@ def T_from_v(vtarget):
     return 0.5 * (lo + hi)
 
 
-def events_of(duration):
-    """等 Δv 事件流：每累积相同速度增量触发一次，间隔随加速度变密。"""
+def burst_events(duration):
+    """等 Δv 爆震分点：每累积相同速度增量触发一次低频冲击。
+
+    间隔随加速度增大自然变密（本片物理本身），不含任何音高/调性。
+    """
     vmax = speed(T_CUT)
-    n_ev = 46
+    n_ev = 30
     out = []
     for i in range(1, n_ev + 1):
         vt = vmax * i / n_ev
         T = T_from_v(vt)
         pos = VID_T0 + (VID_T1 - VID_T0) * T / T_CUT
-        if pos > duration - 0.35:
+        if pos > VID_T1 - 0.05 or pos > duration - 0.4:
             break
-        # 音级持续上行（呼应加速度增长），叠加轻微非周期扰动
-        deg = i + int(2.0 * np.sin(i * 0.73))
-        accent = abs(pos / GROUP - round(pos / GROUP)) < 0.06
-        out.append((pos, deg, accent, T))
-    # 熄火后的稀疏余韵（不循环，持续演进）
-    tail = VID_T1 + 0.25
-    while tail < duration - 0.5:
-        out.append((tail, 3 + int(1.5 * np.sin(tail * 1.7)), False, T_CUT))
-        tail += 0.62 + 0.19 * np.sin(tail * 2.3)
+        u = float(np.clip((accel(T) - accel(0)) /
+                          (accel(T_CUT) - accel(0)), 0.0, 1.0))
+        out.append((pos, u))
     return out
 
 
@@ -128,141 +119,170 @@ def one_pole_lp(x, cutoff, dt=1.0 / SR):
 
 
 def bandpass(x, lo, hi):
-    """一阶低通 − 更低低通 = 带通。"""
+    """一阶低通 − 更低低通 = 带通（标量截止，快路径）。"""
     return one_pole_lp(x, hi) - one_pole_lp(x, lo)
 
 
-def video_T(t):
-    if t < VID_T0:
-        return 0.0
-    if t < VID_T1:
-        return T_CUT * (t - VID_T0) / (VID_T1 - VID_T0)
-    return T_CUT
+def norm(x):
+    return x / (np.std(x) + 1e-9)
 
 
-def jet_roar(audio, rng):
-    """火箭喷流：粉噪经带通，中心频率随 a(t) 从 260Hz 上扫到 2100Hz。"""
-    n = len(audio)
-    t = np.arange(n) / SR
-    T = np.clip(np.where(t < VID_T1,
-                         T_CUT * (t - VID_T0) / (VID_T1 - VID_T0), T_CUT),
-                0.0, T_CUT)
-    a = F_THRUST / (M0 - MDOT * T) - G_ACC
-    u = np.clip((a - accel(0)) / (accel(T_CUT) - accel(0)), 0.0, 1.0)
-    centre = 260.0 * (2100.0 / 260.0) ** u
-    white = rng.normal(size=n)
-    pink = one_pole_lp(white, 900.0)
-    # 用两段低通之差近似带通，中心与宽度随 u 变化
-    bpl = one_pole_lp(pink, centre * 1.65)
-    bph = one_pole_lp(pink, centre * 0.42)
-    roar = bpl - bph
-    # 恒定推力 -> 幅度基本恒定，只让亮度（高频占比）缓慢上升
-    env = 0.020 * (0.78 + 0.22 * u) * (0.55 + 0.45 * np.sin(
-        2 * np.pi * 0.037 * t + 0.4) ** 2)
-    if VID_T1 < t[-1]:
-        cut = int(VID_T1 * SR)
-        fade = np.clip(1.0 - (t - VID_T1) / 0.9, 0.0, 1.0)
-        env = env * np.where(t > VID_T1, fade, 1.0)
-    audio += env * roar / 0.55
+def tilt_low(x, corner=1150.0, slope=1.0):
+    """零相位频域低通倾斜：压低高频嘶声，突出低频轰鸣（空气吸收/远去感）。
+
+    H(f) = 1/sqrt(1+(f/corner)^(2*slope))，相位为零故不改变时间结构，
+    不会引入可听循环或预回声。
+    """
+    n = len(x)
+    X = np.fft.rfft(x)
+    f = np.fft.rfftfreq(n, 1.0 / SR)
+    H = 1.0 / np.sqrt(1.0 + (f / corner) ** (2.0 * slope))
+    return np.fft.irfft(X * H, n=n)
 
 
-def hammond_note(audio, start, f0, dur, amp):
-    """Hammond 拉杆风琴：分音 1/2/3/4/5/6/8 + Leslie 旋转多普勒。"""
-    s0, s1 = int(start * SR), min(int((start + dur) * SR), len(audio))
+def video_T_array(t):
+    return np.clip(np.where(t < VID_T1,
+                            T_CUT * (t - VID_T0) / (VID_T1 - VID_T0), T_CUT),
+                   0.0, T_CUT)
+
+
+def low_thump(audio, start, amp, rng, down=68.0, tail=34.0, dur=0.17):
+    """短促低频冲击：正弦频率下扫 + 噪声爆裂，用于点火/熄火/爆震。"""
+    s0 = int(start * SR)
+    s1 = min(int((start + dur) * SR), len(audio))
     if s1 <= s0:
         return
     loc = np.arange(s1 - s0) / SR
-    env = (1.0 - np.exp(-loc / 0.045)) * np.exp(-1.15 * loc / dur)
-    # Leslie：转速 ~0.9Hz 与 6.1Hz 双不可公度，产生幅度+相位多普勒
-    leslie = 0.72 + 0.28 * np.sin(2 * np.pi * 0.91 * (start + loc))
-    trem = 0.86 + 0.14 * np.sin(2 * np.pi * 6.1 * (start + loc) + 0.7)
-    dop = 1.0 + 0.0016 * np.sin(2 * np.pi * 0.91 * (start + loc))
-    ph = 2 * np.pi * np.cumsum(f0 * dop) / SR
-    draw = [1.0, 0.62, 0.41, 0.30, 0.22, 0.16, 0.10]
-    harm = [1, 2, 3, 4, 5, 6, 8]
-    tone = sum(w * np.sin(h * ph + 0.2 * h) for w, h in zip(draw, harm))
-    audio[s0:s1] += amp * env * leslie * trem * tone / 3.0
-
-
-def overdrive_pluck(audio, start, f0, dur, amp, rng):
-    """电吉他过载拨弦：波形硬削波 + 音箱饱和 + 快衰减。"""
-    s0, s1 = int(start * SR), min(int((start + dur) * SR), len(audio))
-    if s1 <= s0:
-        return
-    loc = np.arange(s1 - s0) / SR
-    u = loc / dur
-    env = (1.0 - np.exp(-loc / 0.004)) * np.exp(-5.2 * u)
-    ph = 2 * np.pi * np.cumsum(f0 * (1.0 - 0.004 * np.exp(-loc * 30))) / SR
-    raw = 1.65 * (np.sin(ph) + 0.34 * np.sin(2 * ph) + 0.14 * np.sin(3 * ph))
-    # 硬削波 + 功率放大软饱和
-    shaped = np.clip(raw, -0.62, 0.62)
-    driven = np.tanh(2.7 * shaped)
-    pick = rng.normal(size=len(loc)) * np.exp(-loc * 260.0) * 0.05
-    audio[s0:s1] += amp * env * (driven + pick) / 1.4
+    env = (1.0 - np.exp(-loc / 0.0035)) * np.exp(-loc * 19.0)
+    f = tail + (down - tail) * np.exp(-loc * 15.0)
+    ph = 2.0 * np.pi * np.cumsum(f) / SR
+    burst = rng.normal(size=len(loc)) * np.exp(-loc * 95.0) * 0.32
+    audio[s0:s1] += amp * env * (np.sin(ph) * 0.85
+                                 + 0.26 * np.sin(2.0 * ph + 0.6) + burst)
 
 
 def make_bgm(duration, path):
     n = int(SR * duration)
-    audio = np.zeros(n, dtype=np.float64)
-    rng = np.random.default_rng(SEED)
-    ev = events_of(duration)
-    log(f"等 Δv 事件数: {len(ev)}（燃烧段 46 + 熄火余韵）")
-
-    # 底床：E 大调主/属持续低音，无理比漂移，无循环
     t = np.arange(n) / SR
-    audio += 0.0048 * (0.62 + 0.38 * np.sin(2 * np.pi * 0.029 * t + 0.5) ** 2) \
-        * np.sin(2 * np.pi * ROOT / 2 * t)
-    audio += 0.0026 * np.sin(2 * np.pi * ROOT * 1.4983
-                             * (1 + 0.0006 * np.sin(2 * np.pi * 0.017 * t)) * t)
+    rng = np.random.default_rng(SEED)
+    audio = np.zeros(n, dtype=np.float64)
 
-    # 喷流层（全程持续，亮度随加速度上升）
-    jet_roar(audio, rng)
+    # ---- 物理进程量 -------------------------------------------------------
+    T = video_T_array(t)                       # 燃烧时间 0→160s
+    a = F_THRUST / (M0 - MDOT * T) - G_ACC     # 加速度
+    u = np.clip((a - accel(0)) / (accel(T_CUT) - accel(0)), 0.0, 1.0)
+    h = np.clip(T / T_CUT, 0.0, 1.0)          # 燃烧/高度进程 0→1
 
-    # 事件：Hammond 长音 + 过载拨弦；分组重音上八度
-    for i, (pos, deg, accent, T) in enumerate(ev):
-        f0 = pitch(deg) * (2.0 if accent and i % 4 == 0 else 1.0)
-        hammond_note(audio, pos, f0,
-                     1.05 + 0.55 * np.sin(i * 0.41) ** 2,
-                     0.070 if accent else 0.050)
-        overdrive_pluck(audio, pos + 0.012, pitch(deg + 7) / 2.0,
-                        0.44 + 0.22 * np.sin(i * 0.83) ** 2,
-                        0.052 if accent else 0.034, rng)
+    ignite = 1.0 - np.exp(-t / 0.11)           # 点火起振
+    air = 1.0 - 0.42 * h                      # 空气稀薄 → 整体渐弱
+    cut = np.where(t > VID_T1,
+                   np.clip(1.0 - (t - VID_T1) / 0.72, 0.0, 1.0), 1.0)
 
-    # 收尾与软限幅
+    # 燃烧不稳定 chugging：频率随加速度 7.5→13.5 Hz，叠不可公度慢抖动
+    chug_f = 7.5 + 6.0 * u + 0.75 * np.sin(2 * np.pi * 0.61 * t + 0.4)
+    chug = 0.70 + 0.30 * np.sin(2 * np.pi * np.cumsum(chug_f) / SR + 0.3)
+    slow = 0.86 + 0.14 * np.sin(2 * np.pi * 0.037 * t + 0.9) \
+        + 0.05 * np.sin(2 * np.pi * 0.113 * t + 2.1)
+
+    log(f"物理进程：T 0→{T_CUT:.0f}s，a {accel(0):.2f}→{accel(T_CUT):.2f} m/s2，"
+        f"chug {chug_f.min():.1f}→{chug_f.max():.1f} Hz（非循环）")
+
+    # ---- L1 低频发动机轰鸣 -----------------------------------------------
+    brown = norm(one_pole_lp(rng.normal(size=n), 26.0))
+    f0 = 42.0 + 16.0 * u + 1.6 * np.sin(2 * np.pi * 0.041 * t + 0.2)
+    ph0 = 2.0 * np.pi * np.cumsum(f0) / SR
+    tone = (0.56 * np.sin(ph0) + 0.29 * np.sin(2 * ph0 + 0.7)
+            + 0.15 * np.sin(3 * ph0 + 1.4) + 0.08 * np.sin(4.5 * ph0 + 2.1))
+    env_l1 = 0.100 * air * ignite * cut * chug * slow * (0.86 + 0.20 * u)
+    audio += env_l1 * (0.66 * brown + 0.60 * tone)
+
+    # ---- L2 宽带喷流（中心频率随 a(t) 上扫） -------------------------------
+    pink = one_pole_lp(rng.normal(size=n), 900.0)
+    centre = 260.0 * (2100.0 / 260.0) ** u
+    roar = norm(one_pole_lp(pink, centre * 1.65)
+                - one_pole_lp(pink, centre * 0.42))
+    env_l2 = 0.032 * air * ignite * cut * chug * (0.66 + 0.62 * u)
+    audio += env_l2 * roar
+
+    # 高频啸叫（窄带，随高度减弱）
+    hiss = norm(bandpass(rng.normal(size=n), 1750.0, 4600.0))
+    env_hiss = 0.007 * (1.0 - 0.62 * h) * ignite * cut \
+        * (0.72 + 0.28 * np.sin(2 * np.pi * 0.29 * t + 1.7) ** 2)
+    audio += env_hiss * hiss
+
+    # ---- L3 等 Δv 爆震脉冲 ------------------------------------------------
+    ev = burst_events(duration)
+    for i, (pos, ui) in enumerate(ev):
+        low_thump(audio, pos + 0.008 * (i % 3), 0.055 + 0.075 * ui, rng,
+                  down=62.0 + 26.0 * ui, tail=30.0 + 6.0 * ui,
+                  dur=0.13 + 0.05 * (1.0 - ui))
+    log(f"等 Δv 爆震事件: {len(ev)} 次，间隔随加速度变密（首 "
+        f"{ev[0][0]:.2f}s / 末 {ev[-1][0]:.2f}s）")
+
+    # ---- L4 点火冲击 / 熄火闷响 / 高空风声 ---------------------------------
+    low_thump(audio, 0.04, 0.30, rng, down=92.0, tail=28.0, dur=0.55)
+    low_thump(audio, VID_T1, 0.13, rng, down=58.0, tail=24.0, dur=0.30)
+    wind = norm(bandpass(rng.normal(size=n), 700.0, 2900.0))
+    coast = np.where(t > VID_T1,
+                     np.clip((t - VID_T1) / 0.55, 0.0, 1.0)
+                     * np.clip(1.0 - (t - VID_T1) / 4.2, 0.0, 1.0), 0.0)
+    audio += 0.0075 * coast * wind
+
+    # ---- 首尾淡入淡出 + 软限幅 --------------------------------------------
     fade = np.ones(n)
-    fi, fo = int(0.45 * SR), int(1.1 * SR)
+    fi, fo = int(0.30 * SR), int(1.05 * SR)
     fade[:fi] = np.linspace(0.0, 1.0, fi)
     fade[-fo:] = np.linspace(1.0, 0.0, fo)
-    audio = np.tanh(1.55 * audio * fade) / 1.55
+    audio = tilt_low(audio, corner=1150.0, slope=1.0)
+    audio = np.tanh(1.65 * audio * fade) / 1.65
     peak = np.max(np.abs(audio)) + 1e-12
     audio = 0.82 * audio / peak
+    log(f"混音：RMS {np.sqrt(np.mean(audio ** 2)):.4f}，峰值 {peak:.4f} → 归一 0.82")
+    seg = audio[: int(4 * SR)]
+    S = np.abs(np.fft.rfft(seg))
+    fr = np.fft.rfftfreq(len(seg), 1.0 / SR)
+    parts = []
+    for lo, hi in ((0, 300), (300, 1200), (1200, 5000), (5000, 20000)):
+        m = (fr >= lo) & (fr < hi)
+        parts.append(f"{lo}-{hi}Hz {100 * S[m].sum() / S.sum():.0f}%")
+    log("频带能量: " + " / ".join(parts))
+
     pcm = (audio * 32767).astype(np.int16)
     with wave.open(str(path), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(SR)
         wf.writeframes(pcm.tobytes())
-    log(f"配乐生成: {path}  ({duration:.2f}s, E major, equal-delta-v events)")
+    log(f"音效生成: {path}  ({duration:.2f}s, 写实火箭轰鸣 / 无调性)")
 
 
 _BASE = Path("C:/Users/admin/WorkBuddy")
+# 本片所有历史副本（含仓库 examples/）都不参与旧片比对
+_SELF_TOKENS = ("rocket_ascent", "rocket-ascent")
+
+
+_SKIP_DIRS = {"media", ".git", "__pycache__", "node_modules",
+              "_ref_frames", ".workbuddy", "site-packages", "venv"}
 
 
 def discover_old_bgms():
-    """列出库内旧片 BGM。
+    """列出库内旧片 BGM，排除本片任意副本（哈希 + 路径双重保险）。
 
-    必须排除「本片 BGM 的任意副本」：README/仓库整理时会把 bgm.wav 复制进
-    examples/<主题>/，那些副本内容完全相同，若参与检验会产生 cos=1.0 自匹配
-    误判。用文件内容哈希排除，比按目录名排除更稳妥。
+    用剪枝 os.walk 而非 Path.glob('**')：manim 的 media/ 缓存含数万帧 PNG，
+    全树 glob 会拖到数分钟并被判超时。
     """
     self_hash = hashlib.sha256(BGM.read_bytes()).hexdigest()
     found = set()
-    for d in _BASE.glob("**/*bgm*.wav"):
-        found.add(d)
-    for d in _BASE.glob("**/bgm.wav"):
-        found.add(d)
+    for dirpath, dirnames, filenames in os.walk(_BASE):
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        for fn in filenames:
+            low = fn.lower()
+            if low.endswith(".wav") and "bgm" in low:
+                found.add(Path(dirpath) / fn)
     out = []
     for p in found:
+        if any(tok in str(p).lower() for tok in _SELF_TOKENS):
+            continue
         try:
             if hashlib.sha256(p.read_bytes()).hexdigest() == self_hash:
                 continue
@@ -281,7 +301,7 @@ def _load_mono(path):
 def verify(path):
     step = 8
     x = _load_mono(path)[::step]
-    log("\n[配乐差异检验]")
+    log("\n[音效差异检验]")
     worst = 0.0
     worst_name = ""
     old = discover_old_bgms()
@@ -329,7 +349,7 @@ def main():
     log(f"视频时长: {dur:.2f}s")
     make_bgm(dur, BGM)
     worst, peak = verify(BGM)
-    assert worst < 0.1 and peak < 0.8, "配乐差异或无循环检验未通过"
+    assert worst < 0.1 and peak < 0.8, "音效差异或无循环检验未通过"
     cmd = [str(FFMPEG), "-y", "-loglevel", "error",
            "-i", str(src), "-i", str(BGM),
            "-map", "0:v:0", "-map", "1:a:0",

@@ -19,6 +19,7 @@ T+160s 熄火时 m=150 t、a=40.9 m/s²（起飞 10 倍）、v=2380 m/s。
 from __future__ import annotations
 
 import math
+import numbers
 from pathlib import Path
 
 import numpy as np
@@ -43,7 +44,7 @@ DURATION = 22.0
 
 C_TEXT = (236, 232, 220)
 C_FORMULA = (236, 232, 220)
-C_GRID = (104, 110, 114)
+C_GRID = (138, 144, 150)   # 提亮灰色小字，暗底对比度更高
 C_GRID_DIM = (66, 70, 74)
 C_CYAN = (74, 214, 200)
 C_RED = (232, 96, 82)
@@ -69,7 +70,7 @@ def _math_img(expr: str, size: int, color) -> Image.Image:
         return _MATH_CACHE[key]
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
-    fig = Figure(figsize=(16.0, 2.4), dpi=200)
+    fig = Figure(figsize=(16.0, 2.4), dpi=300)
     fig.patch.set_alpha(0.0)
     canvas = FigureCanvasAgg(fig)
     fig.text(0.01, 0.5, expr, fontsize=size,
@@ -182,13 +183,74 @@ def fuel_frac(t):
 
 
 # ---------------------------------------------------------------------------
-# 画布：1000x680 → 显示高 5.3 / 宽 7.79
+# 画布：逻辑坐标 1000x680，物理位图 2000x1360（2x 超采样）
+#       → 显示高 5.3 / 宽 7.79 不变，文字与线条细节翻倍、边缘更锐利
 # ---------------------------------------------------------------------------
-RES_W, RES_H = 1000, 680
+SS = 2
+RES_W, RES_H = 1000 * SS, 680 * SS
 BG_RGB = (16, 17, 19)
-PIX_FONT = ImageFont.truetype(_SANS, 15)
-PIX_FONT_S = ImageFont.truetype(_SANS, 13)
-PIX_FONT_B = ImageFont.truetype(_SANS, 18)
+PIX_FONT = ImageFont.truetype(_SANS, 15 * SS)
+PIX_FONT_S = ImageFont.truetype(_SANS, 13 * SS)
+PIX_FONT_B = ImageFont.truetype(_SANS, 18 * SS)
+
+
+class ScaledDraw:
+    """把逻辑坐标/线宽/半径统一放大 SS 倍后交给 PIL 绘制（超采样）。
+
+    draw_* 内所有坐标仍按 1000x680 逻辑空间书写；字体已在外部按 SS 倍
+    加载，故此处只缩放几何量与文字锚点，即可整体对齐到高分辨率位图。
+    """
+
+    def __init__(self, img, s, mode="RGBA"):
+        self.d = ImageDraw.Draw(img, mode)
+        self.s = s
+
+    @staticmethod
+    def _sc(obj, s):
+        if isinstance(obj, numbers.Number):
+            return obj * s
+        if isinstance(obj, (list, tuple)):
+            if all(isinstance(v, numbers.Number) for v in obj):
+                return type(obj)(v * s for v in obj)      # (x,y) 或 [x0,y0,x1,y1]
+            return [type(p)(v * s for v in p) for p in obj]  # [(x,y), ...]
+        return obj
+
+    def _w(self, w):
+        return max(1, int(round(w * self.s)))
+
+    def line(self, xy, fill=None, width=1, **kw):
+        return self.d.line(self._sc(xy, self.s), fill=fill,
+                           width=self._w(width), **kw)
+
+    def polygon(self, xy, fill=None, outline=None, width=1):
+        return self.d.polygon(self._sc(xy, self.s), fill=fill,
+                              outline=outline, width=self._w(width))
+
+    def rectangle(self, box, fill=None, outline=None, width=1):
+        return self.d.rectangle(self._sc(box, self.s), fill=fill,
+                                outline=outline, width=self._w(width))
+
+    def ellipse(self, box, fill=None, outline=None, width=1):
+        return self.d.ellipse(self._sc(box, self.s), fill=fill,
+                              outline=outline, width=self._w(width))
+
+    def arc(self, box, start, end, fill=None, width=1):
+        return self.d.arc(self._sc(box, self.s), start, end, fill=fill,
+                          width=self._w(width))
+
+    def pieslice(self, box, start, end, fill=None, outline=None, width=1):
+        return self.d.pieslice(self._sc(box, self.s), start, end, fill=fill,
+                               outline=outline, width=self._w(width))
+
+    def rounded_rectangle(self, box, radius=0, fill=None, outline=None, width=1):
+        return self.d.rounded_rectangle(self._sc(box, self.s),
+                                        radius=radius * self.s, fill=fill,
+                                        outline=outline, width=self._w(width))
+
+    def text(self, xy, text, fill=None, font=None, **kw):
+        return self.d.text(self._sc(xy, self.s), text, fill=fill,
+                           font=font, **kw)
+
 
 PHASES = [
     ("intro",   0.00,  2.00),
@@ -239,7 +301,7 @@ def arrow(d, x, y0, y1, color, width=4, head=13):
 
 def draw_rocket(img, t):
     """左上：火箭剖面 + 燃料液位 + 恒定推力火焰 + 英文标注。"""
-    d = ImageDraw.Draw(img, "RGBA")
+    d = ScaledDraw(img, SS)
     cx = 158
     # 外壳
     d.polygon([(cx, 22), (cx - 44, 92), (cx + 44, 92)],
@@ -281,7 +343,7 @@ def draw_rocket(img, t):
                        (cx - w * 0.42, 312 + flen - k * 5)],
                       fill=(*C_RED, 52 + k * 22))
     else:
-        d.text((cx - 34, 320), "ENGINES OFF", font=PIX_FONT_S, fill=(*C_GRID, 235))
+        d.text((cx - 34, 320), "ENGINES OFF", font=PIX_FONT_S, fill=(*C_GRID, 255))
 
     # 英文标注 + 引线（短标签，避免压到右侧发动机舱框线）
     labels = [
@@ -291,13 +353,13 @@ def draw_rocket(img, t):
         (301, "9 engines", 226),
     ]
     for yy, lab, lx in labels:
-        d.line([(cx + 44, yy), (lx - 8, yy)], fill=(*C_GRID, 190), width=1)
-        d.text((lx, yy - 8), lab, font=PIX_FONT_S, fill=(*C_GRID, 235))
+        d.line([(cx + 44, yy), (lx - 8, yy)], fill=(*C_GRID, 215), width=1)
+        d.text((lx, yy - 8), lab, font=PIX_FONT_S, fill=(*C_GRID, 255))
 
 
 def draw_engine_bay(img, t):
     """右上：发动机舱剖视特写（参考片 A 区）。"""
-    d = ImageDraw.Draw(img, "RGBA")
+    d = ScaledDraw(img, SS)
     X0, X1, Y0, Y1 = 300, 976, 20, 316
     d.rectangle([X0, Y0, X1, Y1], outline=(*C_GRID, 200), width=2)
     d.rectangle([X0, Y0, X0 + 250, Y0 + 26], fill=(30, 32, 36, 255))
@@ -312,12 +374,12 @@ def draw_engine_bay(img, t):
     d.arc([tx0, ty1 - 52, tx1, ty1], 0, 180, fill=(*C_AMBER, 255), width=2)
     # 管路与涡轮泵
     d.line([(X0 + 30, Y0 + 140), (X1 - 190, Y0 + 140)],
-           fill=(*C_GRID, 235), width=5)
+           fill=(*C_GRID, 255), width=5)
     for i in range(4):
         px = X0 + 80 + i * 140
         d.ellipse([px - 26, Y0 + 120, px + 26, Y0 + 172],
                   fill=(72, 76, 82, 255), outline=(*C_TEXT, 190), width=2)
-        d.line([(px, Y0 + 172), (px, Y0 + 196)], fill=(*C_GRID, 220), width=3)
+        d.line([(px, Y0 + 172), (px, Y0 + 196)], fill=(*C_GRID, 245), width=3)
     # 5 个喷口
     for i in range(5):
         px = X0 + 62 + i * 138
@@ -336,21 +398,21 @@ def draw_engine_bay(img, t):
         r0, r1 = gr - 9, gr - 3
         d.line([(gx + r0 * math.cos(ang), gy + r0 * math.sin(ang)),
                 (gx + r1 * math.cos(ang), gy + r1 * math.sin(ang))],
-               fill=(*C_GRID, 220), width=1)
+               fill=(*C_GRID, 245), width=1)
     d.line([(gx, gy), (gx + 26 * math.cos(math.pi * 1.15),
                        gy + 26 * math.sin(math.pi * 1.15))],
            fill=(*C_RED, 255), width=2)
     d.text((gx - 34, gy + gr + 6), "chamber pressure",
-           font=PIX_FONT_S, fill=(*C_GRID, 235))
+           font=PIX_FONT_S, fill=(*C_GRID, 255))
     d.text((gx - 18, gy + gr + 22), "257 bar",
            font=PIX_FONT, fill=(*C_TEXT, 240))
-    d.text((X0 + 320, Y0 + 150), "turbopump",
-           font=PIX_FONT_S, fill=(*C_GRID, 220))
+    d.text((X0 + 20, Y0 + 108), "turbopump",
+           font=PIX_FONT_S, fill=(*C_GRID, 245))
 
 
 def draw_forces(img, t):
     """左下：力图。F 恒定红箭头 / mg 缩短蓝箭头 / resultant 增长青箭头。"""
-    d = ImageDraw.Draw(img, "RGBA")
+    d = ScaledDraw(img, SS)
     X0, X1, Y0, Y1 = 20, 404, 344, 662
     d.text((X0 + 6, Y0 + 4), "FORCE BALANCE",
            font=PIX_FONT_B, fill=(*C_TEXT, 235))
@@ -381,7 +443,7 @@ def draw_forces(img, t):
                fill=(*C_CYAN, 255))
     else:
         d.text((AX + 12, by - 104), "F = 0", font=PIX_FONT,
-               fill=(*C_GRID, 235))
+               fill=(*C_GRID, 255))
         d.text((AX + 12, by - 86), "cutoff", font=PIX_FONT_S,
                fill=(*C_GRID, 200))
 
@@ -394,12 +456,12 @@ def draw_forces(img, t):
     d.text((X0 + 12, Y1 - 32), f"a = {a:.1f} m/s2",
            font=PIX_FONT_B, fill=(*C_CYAN, 255))
     d.text((X0 + 12, Y1 - 12), "net = (F - mg) / m",
-           font=PIX_FONT_S, fill=(*C_GRID, 220))
+           font=PIX_FONT_S, fill=(*C_GRID, 245))
 
 
 def draw_curve(img, t):
     """右下：a–t 曲线 + 红色游标 + 投影虚线。"""
-    d = ImageDraw.Draw(img, "RGBA")
+    d = ScaledDraw(img, SS)
     X0, X1, Y0, Y1 = 430, 976, 344, 662
     d.text((X0 + 6, Y0 + 4), "ACCELERATION  a / m/s2",
            font=PIX_FONT_B, fill=(*C_TEXT, 235))
@@ -416,19 +478,19 @@ def draw_curve(img, t):
     for T in (0, 40, 80, 120, 160):
         x, _ = px(T, 0)
         d.line([(x, PY0), (x, PY1)], fill=(*C_GRID_DIM, 120), width=1)
-        d.text((x - 8, PY1 + 6), str(T), font=PIX_FONT_S, fill=(*C_GRID, 225))
+        d.text((x - 8, PY1 + 6), str(T), font=PIX_FONT_S, fill=(*C_GRID, 250))
     for A in (0, 10, 20, 30, 40):
         _, y = px(0, A)
         d.line([(PX0, y), (PX1, y)], fill=(*C_GRID_DIM, 120), width=1)
-        d.text((PX0 - 26, y - 8), str(A), font=PIX_FONT_S, fill=(*C_GRID, 225))
-    d.line([(PX0, PY0), (PX0, PY1)], fill=(*C_GRID, 220), width=2)
-    d.line([(PX0, PY1), (PX1, PY1)], fill=(*C_GRID, 220), width=2)
-    d.text((PX1 - 22, PY1 + 20), "T / s", font=PIX_FONT_S, fill=(*C_GRID, 225))
+        d.text((PX0 - 26, y - 8), str(A), font=PIX_FONT_S, fill=(*C_GRID, 250))
+    d.line([(PX0, PY0), (PX0, PY1)], fill=(*C_GRID, 245), width=2)
+    d.line([(PX0, PY1), (PX1, PY1)], fill=(*C_GRID, 245), width=2)
+    d.text((PX1 - 22, PY1 + 20), "T / s", font=PIX_FONT_S, fill=(*C_GRID, 250))
 
     # 完整理论曲线（暗）
     pts = [px(T_CUT * i / 400.0, accel(T_CUT * i / 400.0))
            for i in range(401)]
-    d.line(pts, fill=(*C_GRID, 190), width=2)
+    d.line(pts, fill=(*C_GRID, 215), width=2)
 
     # 已飞过段（亮红）+ 游标
     Tc = T_of(t)
@@ -469,23 +531,23 @@ class RocketPlane(ImageMobject):
 class Rocket(Scene):
     def construct(self):
         # 标题：双语、整体淡入后常亮、无打字机竖线
-        cn_title = cn_text("火箭发射动力学", 50, C_TEXT, 0.30).move_to([0, 4.68, 0])
+        cn_title = cn_text("火箭发射动力学", 60, C_TEXT, 0.30).move_to([0, 4.68, 0])
         en_title = text_img("R O C K E T   A S C E N T   /   V A R I A B L E   M A S S",
-                            17, C_CYAN, 0.105).move_to([0, 4.37, 0])
-        watermark = text_img("AIMaker-Lab", 17, C_GRID, 0.09).move_to([3.05, 4.68, 0])
+                            21, C_CYAN, 0.115).move_to([0, 4.37, 0])
+        watermark = text_img("AIMaker-Lab", 20, C_GRID, 0.10).move_to([3.05, 4.68, 0])
         title = Group(cn_title, en_title, watermark)
 
         subtitle = text_img(
             "F = 7.60 MN (const)    m0 = 550 t    dm/dt = -2.50 t/s    g = 9.81 N/kg",
-            19, C_GRID, 0.13).move_to([0, 4.10, 0])
+            24, C_GRID, 0.145).move_to([0, 4.10, 0])
 
         leg = Group(
             Group(Line(LEFT * 0.13, RIGHT * 0.13, color=M_RED, stroke_width=3),
-                  text_img("THRUST F", 18, C_RED, 0.13)).arrange(RIGHT, buff=0.06),
+                  text_img("THRUST F", 22, C_RED, 0.145)).arrange(RIGHT, buff=0.06),
             Group(Line(LEFT * 0.13, RIGHT * 0.13, color=M_BLUE, stroke_width=3),
-                  text_img("WEIGHT mg", 18, C_BLUE, 0.13)).arrange(RIGHT, buff=0.06),
+                  text_img("WEIGHT mg", 22, C_BLUE, 0.145)).arrange(RIGHT, buff=0.06),
             Group(Line(LEFT * 0.13, RIGHT * 0.13, color=M_CYAN, stroke_width=3),
-                  text_img("RESULTANT", 18, C_CYAN, 0.13)).arrange(RIGHT, buff=0.06),
+                  text_img("RESULTANT", 22, C_CYAN, 0.145)).arrange(RIGHT, buff=0.06),
         ).arrange(RIGHT, buff=0.14).move_to([0, 3.84, 0])
 
         plane = RocketPlane(disp_height=5.3).move_to([0, 1.00, 0])
@@ -493,7 +555,7 @@ class Rocket(Scene):
         narr_pos = [0, -1.98, 0]
         narr_lbls = {}
         for key, s, col in NARR:
-            lb = cn_text(s, 25, col, 0.215).move_to(narr_pos)
+            lb = cn_text(s, 30, col, 0.235).move_to(narr_pos)
             lb.move_to([9, 9, 0])
             narr_lbls[key] = lb
 
@@ -505,9 +567,9 @@ class Rocket(Scene):
                 (3.05, "速度 v / m/s", M_AMBER)]
         labels, nums = [], []
         for x, lab, col in cols:
-            labels.append(cn_text(lab, 21, C_GRID, 0.15).move_to([x, -2.35, 0]))
-            nums.append(PixelNumber("—", 3, col, 34, nchars=7)
-                        .set(height=0.245).move_to([x, -2.66, 0]))
+            labels.append(cn_text(lab, 26, C_GRID, 0.17).move_to([x, -2.35, 0]))
+            nums.append(PixelNumber("—", 3, col, 44, nchars=7)
+                        .set(height=0.27).move_to([x, -2.66, 0]))
 
         # 固定公式链：只高亮当前行，公式整体不动
         f1 = mi(r"$m(t)=m_0-\dot m\,t,\qquad F=7.60\ \mathrm{MN}=\mathrm{const}$",
