@@ -4,7 +4,7 @@
 
 > Python/Manim math animations: one new visualization every day, rendered offline without LaTeX, each with its own non-looping synthesized score.
 
-## 已收录作品（30 · 四风格轮换）
+## 已收录作品（32 · 四风格轮换）
 
 主表只做索引，**每个案例的详细说明（公式链、分镜、技术要点、运行命令）都在各自的 `examples/<主题>/README.md` 里**，新增案例时只加一行，主 README 不会越写越长。
 
@@ -41,6 +41,7 @@
 | 29 | 极小曲面（悬链面） | **风格 B 曲面复刻**：薄荷实心悬链面+琥珀等高线，κθ=−1 与 κz=+1 相加为零，H=0 不是没有弯曲而是互相抵消 | [README](examples/minimal-surface/README.md) |
 | 30 | 黎曼和 | **风格 A 公式链**：n 个窄矩形左端点累加，红色斜纹标出被丢掉的误差，Sn 从 5.75 逼近 20/3 | [README](examples/riemann-sum/README.md) |
 | 31 | 火箭发射动力学 | **风格 A 公式链**：恒定推力 F=7.60 MN，燃料每秒烧 2.50 t，液位下降 + 力图 F/mg/合力 + a-t 曲线游标，a 从 4.0 涨到 40.9 | [README](examples/rocket-ascent/README.md) |
+| 32 | 莫比乌斯带 | **风格 B 曲面复刻**：半圈扭转粘合后 r(2π,v)=r(0,−v)，青橙质点走两圈才回原点，金色边界两圈才闭合，法线绕行反向 | [README](examples/mobius-strip/README.md) |
 
 后续会持续加入更多数学可视化主题（线性代数、微分方程、离散数学、组合数学等），每日一篇。
 
