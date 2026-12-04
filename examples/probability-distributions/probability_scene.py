@@ -28,7 +28,7 @@ ROW_Y = [TOP, TOP + ROW_H[0] + 12, TOP + ROW_H[0] + ROW_H[1] + 24]
 CAPTION_H = 162
 MARGIN = 20
 GUTTER = 12
-HEADER_H = 40
+HEADER_H = 68
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FORM = os.path.join(HERE, "formulas")
@@ -82,11 +82,12 @@ def _fname(key):
     return os.path.join(FORM, key + ".png")
 
 
-def _render_formula(tex, path, size=19):
-    fig = plt.figure(figsize=(0.01, 0.01), dpi=200)
+def _render_formula(tex, path, size=26):
+    # High source resolution -> LANCZOS downscale keeps glyphs crisp on screen.
+    fig = plt.figure(figsize=(0.01, 0.01), dpi=320)
     fig.patch.set_alpha(0)
-    fig.text(0, 0, tex, fontsize=size, color="#e6ebf2", va="bottom", ha="left")
-    fig.savefig(path, dpi=200, transparent=True, bbox_inches="tight", pad_inches=0.02)
+    fig.text(0, 0, tex, fontsize=size, color="#ffffff", va="bottom", ha="left")
+    fig.savefig(path, dpi=320, transparent=True, bbox_inches="tight", pad_inches=0.02)
     plt.close(fig)
 
 
@@ -94,7 +95,7 @@ def ensure_formulas():
     """Changed expr -> delete the same-named PNG first."""
     for key, tex in FORMULAS.items():
         if not os.path.exists(_fname(key)):
-            _render_formula(tex, _fname(key), 19)
+            _render_formula(tex, _fname(key), 26)
 
 
 _FORMULA_CACHE = {}
@@ -172,19 +173,20 @@ def panel_base(d, box):
 def draw_header(d, im, key, box):
     x0, y0, x1, y1 = box
     title = PANEL_CN[key]
-    fcn = ImageFont.truetype(FONT_CN, 20)
-    d.text((x0 + 12, y0 + HEADER_H // 2), title, font=fcn, fill=WHITE, anchor="lm")
+    fcn = ImageFont.truetype(FONT_CN, 21)
+    d.text((x0 + 12, y0 + 17), title, font=fcn, fill=WHITE, anchor="lm")
+    # Formula gets its own full-width row (no longer squeezed beside the title).
     fimg = formula_img(key)
     fw, fh = fimg.size
-    maxw = (x1 - x0) - 130
-    maxh = 26
+    maxw = (x1 - x0) - 24
+    maxh = 38
     scale = min(1.0, maxw / fw, maxh / fh)
     if scale < 1.0:
         nw, nh = max(1, int(fw * scale)), max(1, int(fh * scale))
         fimg = fimg.resize((nw, nh), Image.LANCZOS)
         fw, fh = fimg.size
-    fx = x1 - 12 - fw
-    fy = y0 + (HEADER_H - fh) // 2
+    fx = x0 + 12
+    fy = y0 + 30 + (maxh - fh) // 2
     im.paste(fimg, (fx, fy), fimg)
     d.line([(x0 + 10, y0 + HEADER_H), (x1 - 10, y0 + HEADER_H)], fill=GRID, width=1)
 
