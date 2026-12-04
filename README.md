@@ -4,7 +4,7 @@
 
 > Python/Manim math animations: one new visualization every day, rendered offline without LaTeX, each with its own non-looping synthesized score.
 
-## 已收录作品（32 · 四风格轮换）
+## 已收录作品（36 · 四风格轮换）
 
 主表只做索引，**每个案例的详细说明（公式链、分镜、技术要点、运行命令）都在各自的 `examples/<主题>/README.md` 里**，新增案例时只加一行，主 README 不会越写越长。
 
@@ -45,6 +45,7 @@
 | 33 | 概率分布图鉴 | **风格 C 仪表盘**：正态/指数/均匀/二项/泊松/几何/t/CLT 八格并行，mu 定中心、lambda 控衰减、nu 决定尾厚，样本均值终归钟形 | [README](examples/probability-distributions/README.md) |
 | 34 | 特征值与特征向量 | **风格 D 双面板教程**：左栏单位圆被 A 拉成椭圆，普通向量转向、(1,1)/(1,−1) 两射线方向不变；右栏 det(A−λI)=λ²−4λ+3 曲线游标扫出根 3 与 1 | [README](examples/eigenvectors/README.md) |
 | 35 | 向量与线性组合 | **线性代数入门 · 风格 A 公式链**：格点平面上 u/w 两基向量，系数 a,b 伸缩后首尾相接得合成向量 v；a,b 扫遍实数铺满平面即张成空间，det[u w]=3.12≠0 保证可达任意点 | [README](examples/linear-combinations/README.md) |
+| 36 | 秩-零化度定理 | **线性代数入门 · 风格 B 曲面复刻**：等值面 ‖Tx‖²=1 是以核为轴的椭圆柱，红点沿核滑动像不变、横截面椭圆撑出二维像，零化度 1 + 秩 2 = 3 | [README](examples/rank-nullity/README.md) |
 
 后续会持续加入更多数学可视化主题（线性代数入门系列、微分方程、离散数学、组合数学等），每日一篇。
 
