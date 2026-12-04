@@ -42,6 +42,7 @@
 | 30 | 黎曼和 | **风格 A 公式链**：n 个窄矩形左端点累加，红色斜纹标出被丢掉的误差，Sn 从 5.75 逼近 20/3 | [README](examples/riemann-sum/README.md) |
 | 31 | 火箭发射动力学 | **风格 A 公式链**：恒定推力 F=7.60 MN，燃料每秒烧 2.50 t，液位下降 + 力图 F/mg/合力 + a-t 曲线游标，a 从 4.0 涨到 40.9 | [README](examples/rocket-ascent/README.md) |
 | 32 | 莫比乌斯带 | **风格 B 曲面复刻**：半圈扭转粘合后 r(2π,v)=r(0,−v)，青橙质点走两圈才回原点，金色边界两圈才闭合，法线绕行反向 | [README](examples/mobius-strip/README.md) |
+| 33 | 概率分布图鉴 | **风格 C 仪表盘**：正态/指数/均匀/二项/泊松/几何/t/CLT 八格并行，mu 定中心、lambda 控衰减、nu 决定尾厚，样本均值终归钟形 | [README](examples/probability-distributions/README.md) |
 
 后续会持续加入更多数学可视化主题（线性代数、微分方程、离散数学、组合数学等），每日一篇。
 
