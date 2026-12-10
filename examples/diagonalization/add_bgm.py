@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""对角化 配乐 ——「MOSER-BDorianPulsar」
+"""对角化 配乐 ——「LYRA-FPentaBallad」（抒情旋律版，替换初版 MOSER-BDorianPulsar）
+
+初版问题：窄占空比脉冲列车 + 非整数搬移啁啾铃 + 每 0.1~0.2s 一个事件，
+听感像电报机/激光枪，没有旋律线。本版改为旋律驱动的慢板小品：
 
 三要素与库内旧片均不同：
-  - 调性：B 多利亚（B C# D E F# G# A，特征大六度 G#）/ B3=246.94
-          （旧片 B 调只有洛克里亚、旋律小调、自然小调）
-  - 音色：脉冲星合成（pulsar：窄占空比短脉冲列车，脉冲周期/占空比连续演进）
-          + 频移铃（时变非整数搬移的啁啾，无谐波列）
-          + 模态拨弦低音（非谐波模态 [1,2.37,4.19] 独立衰减）
-  - 结构：Moser–de Bruijn 序列（base-4 只含 0/1 的数：0,1,4,5,16,17,...，
-          呼应"谱分解"）生成事件间隔/音级/脉冲周期，199/8 分组重音，全程演进不循环
+  - 调性：F 大调五声（F G A C D，无半音摩擦）/ F3=174.61
+          （旧片 F 调只有八声音阶、对称增音阶、弗里几亚；五声音阶此前只用过三个小调五声）
+  - 音色：软锤钢琴（四分音加法合成 + 锤击瞬态）+ 连续弦乐垫（三声部不可公度滑移，
+          六次谐波带限，无触发点）+ 持续低音提琴 drone（连续频率漂移）
+  - 结构：手写 4 个 8 拍乐句（A/B/C/D）经 6 段变奏（再现 / 低音回应 / 加花 /
+          逆行慢速 / 尾声），rubato 呼吸由两个不可公度低频叠加，全程不循环
 
 用法：python add_bgm.py [silent.mp4] [final.mp4]
 """
@@ -31,154 +33,161 @@ FFMPEG = next((p for p in _CANDIDATES if p.exists()), None)
 BGM = HERE / "bgm.wav"
 
 SR = 44100
-ROOT = 246.94                          # B3
-SCALE = [0, 2, 3, 5, 7, 9, 10]         # B Dorian
-SEED = 2101
-BEAT = 0.25
-GROUP = 199.0 / 8.0 * BEAT             # 199/8 分组重音
+ROOT = 174.61                 # F3
+PENTA = [0, 2, 4, 7, 9]       # F G A C D
+SEED = 6817
 
-
-def moser_de_bruijn(n_terms=512):
-    """base-4 只含数字 0/1 的数：0,1,4,5,16,17,20,21,64,..."""
-    out = []
-    k = 0
-    while len(out) < n_terms:
-        x, ok = k, True
-        while x:
-            if x % 4 not in (0, 1):
-                ok = False
-                break
-            x //= 4
-        if ok:
-            out.append(k)
-        k += 1
-    return np.array(out, dtype=float)
-
-
-MD = moser_de_bruijn(2048)
+# 4 个 8 拍乐句：(音阶度数, 拍数)
+PH_A = [(0, 1), (2, 1), (3, 2), (4, 1), (3, 1), (2, 2)]
+PH_B = [(1, 1), (2, 1), (3, 1), (4, 1), (3, 2), (2, 2)]
+PH_C = [(5, 1), (6, 1), (5, 2), (4, 1), (3, 1), (2, 2)]
+PH_D = [(3, 1), (4, 1), (5, 1), (4, 1), (3, 2), (2, 2)]
 
 
 def pitch(deg):
-    semi = SCALE[deg % len(SCALE)] + 12 * (deg // len(SCALE))
-    return ROOT * 2 ** (semi / 12.0)
+    """音阶度数（标量或数组、可浮点、可跨八度）→ 频率。"""
+    d = np.asarray(deg, dtype=float)
+    k = np.floor(d).astype(int)
+    scale = np.asarray(PENTA, dtype=float)
+    semi = scale[k % len(PENTA)] + 12 * (k // len(PENTA))
+    nxt = scale[(k + 1) % len(PENTA)] + 12 * ((k + 1) // len(PENTA))
+    semi = semi + (d - np.floor(d)) * (nxt - semi)
+    out = ROOT * 2 ** (semi / 12.0)
+    return float(out) if np.ndim(deg) == 0 else out
 
 
-def events_of(duration):
-    pos, idx, out = 0.18, 0, []
-    while pos < duration - 0.9:
-        m1 = MD[idx % len(MD)]
-        gap = 0.105 + 0.021 * (m1 % 7) + 0.017 * ((idx * 11) % 5)
-        deg = (int(MD[(idx * 7 + 3) % len(MD)]) // 4 + idx // 5) % 7
-        accent = abs(pos / GROUP - round(pos / GROUP)) < 0.055
-        duty = 0.07 + 0.10 * ((m1 % 5) / 4.0)       # 脉冲星占空比演进
-        out.append((pos, deg, accent, duty))
-        pos += gap
-        idx += 1
-    return out
+def rubato(t):
+    """两个不可公度低频叠加的呼吸起伏，避免周期感。"""
+    return 1.0 + 0.085 * np.sin(2 * np.pi * 0.037 * t + 0.4) \
+               + 0.055 * np.sin(2 * np.pi * 0.061 * t + 1.9)
 
 
-def one_pole_lp(x, cutoff, dt=1.0 / SR):
-    a = 1.0 - np.exp(-2.0 * np.pi * np.asarray(cutoff, dtype=float) * dt)
-    y = np.zeros_like(x)
-    acc = 0.0
-    if a.ndim == 0:
-        av = float(a)
-        for i in range(len(x)):
-            acc += av * (x[i] - acc)
-            y[i] = acc
-    else:
-        for i in range(len(x)):
-            acc += float(a[i]) * (x[i] - acc)
-            y[i] = acc
-    return y
+def build_events(duration):
+    """6 段变奏 → 绝对时间上的音符事件。"""
+    seq = []
+    # (乐句, 基音区, 是否加花, 速度系数)
+    plan = [
+        (PH_A, 5, False, 1.00), (PH_B, 5, False, 1.00),
+        (PH_C, 0, False, 1.00), (PH_D, 5, False, 1.00),
+        (PH_A, 5, True, 1.00), (PH_B, 5, True, 1.00),
+        (PH_B, 5, False, 1.22), (PH_A, 5, False, 1.22),
+        (PH_C, 0, True, 1.00), (PH_D, 5, True, 1.00),
+        (list(reversed(PH_A)), 5, False, 1.00),
+    ]
+    total_beats = 0.0
+    for phrase, base, orn, sp in plan:
+        total_beats += sum(b for _, b in phrase) * sp
+    beat = (duration - 6.5) / total_beats
+
+    pos, ev = 1.4, []
+    for si, (phrase, base, orn, sp) in enumerate(plan):
+        for deg, beats in phrase:
+            dt = beats * beat * sp * rubato(pos)
+            ev.append((pos, pitch(deg + base), dt, si))
+            pos += dt
+            if orn and beats >= 2:
+                # 长音中间插一个经过音，时值短而轻
+                dt2 = 0.45 * beat
+                ev.append((pos, pitch(deg + base + 1), dt2, si))
+                pos += dt2
+        pos += 0.35 * beat * rubato(pos)   # 乐句间呼吸
+
+    # 尾声：四个长音渐弱收束
+    tail = [(5, 1.35), (3, 1.35), (1, 1.35), (0, 1.8)]
+    for deg, beats in tail:
+        dt = beats * beat * 1.15
+        if pos + dt > duration - 0.6:
+            break
+        ev.append((pos, pitch(deg), dt, 99))
+        pos += dt
+    return [(p, f, d, s) for p, f, d, s in ev if p + d < duration - 0.2]
 
 
-def pulsar_note(audio, start, f0, dur, amp, duty, rng):
-    """脉冲星：窄脉冲周期列车，脉冲宽度随占空比，周期随 f0 连续演进。"""
+def _flatten(plan):
+    for phrase, *_ in plan:
+        for note in phrase:
+            yield note
+
+
+def piano_note(audio, start, f0, dur, amp, is_tail=False):
+    """软锤钢琴：四分音自然衰减 + 极轻锤击瞬态。"""
     s0, s1 = int(start * SR), min(int((start + dur) * SR), len(audio))
     if s1 <= s0:
         return
     loc = np.arange(s1 - s0) / SR
-    env = (1.0 - np.exp(-loc / 0.03)) * np.exp(-2.4 * loc / dur)
-    # 周期随 f0 缓慢下滑（脉冲星自转减速感），周期 = 1/f0
-    phase = np.cumsum(f0 * (1.0 - 0.03 * loc / dur)) / SR
-    pulse_phase = phase - np.floor(phase)
-    pw = max(0.03, min(0.28, duty))
-    # 短脉冲用 raised-cosine 窗，占空比决定谐波亮度
-    win = np.where(pulse_phase < pw,
-                   0.5 - 0.5 * np.cos(2 * np.pi * pulse_phase / pw), 0.0)
-    tone = np.sin(2 * np.pi * phase)
-    hiss = 0.04 * rng.normal(size=len(loc)) * win
-    audio[s0:s1] += amp * env * (0.9 * tone * win / (pw + 0.05) + hiss)
-
-
-def freqshift_bell(audio, start, f0, dur, amp, shift_ratio, rng):
-    """频移铃：非整数搬移的时变啁啾，无谐波列、无周期和弦。"""
-    s0, s1 = int(start * SR), min(int((start + dur) * SR), len(audio))
-    if s1 <= s0:
-        return
-    loc = np.arange(s1 - s0) / SR
-    env = (1.0 - np.exp(-loc / 0.012)) * np.exp(-3.1 * loc / dur)
-    finst = f0 * (shift_ratio + 0.16 * (loc / dur))     # 搬移比缓慢上滑
-    ph = 2 * np.pi * np.cumsum(finst) / SR
-    body = np.sin(ph) + 0.28 * np.sin(2.31 * ph) + 0.11 * np.sin(3.87 * ph)
-    breath = 0.02 * rng.normal(size=len(loc)) * np.exp(-loc * 18.0)
-    audio[s0:s1] += amp * env * (body + breath)
-
-
-def modal_pluck(audio, start, f0, dur, amp):
-    """模态拨弦低音：非谐波模态 [1,2.37,4.19] 各自独立衰减。"""
-    s0, s1 = int(start * SR), min(int((start + dur) * SR), len(audio))
-    if s1 <= s0:
-        return
-    loc = np.arange(s1 - s0) / SR
-    env = (1.0 - np.exp(-loc / 0.004)) * np.exp(-3.8 * loc / dur)
+    attack = 1.0 - np.exp(-loc / 0.009)
     tone = np.zeros_like(loc)
-    for ratio, decay in ((1.0, 3.8), (2.37, 6.1), (4.19, 9.4)):
-        tone += np.sin(2 * np.pi * f0 * ratio * loc + 0.3 * ratio) * np.exp(-decay * loc / dur)
-    audio[s0:s1] += amp * env * tone
+    for ratio, a, decay in ((1.0, 1.00, 2.0), (2.0, 0.26, 3.3),
+                            (3.0, 0.10, 5.1), (4.0, 0.04, 7.4)):
+        tone += a * np.sin(2 * np.pi * f0 * ratio * loc + 0.17 * ratio) \
+            * np.exp(-decay * loc / dur)
+    hammer = 0.035 * np.exp(-loc * 90.0) * np.sin(2 * np.pi * f0 * 6.1 * loc)
+    audio[s0:s1] += amp * attack * (tone + hammer)
+
+
+def string_pad(audio, duration):
+    """连续弦乐垫：三声部不可公度滑移，六次谐波带限，无触发点。"""
+    n = len(audio)
+    t = np.arange(n) / SR
+    voices = [
+        (0.0, -6.0, 0.031, 0.2, 0.30),
+        (2.0, 5.0, 0.023, 1.7, 0.22),
+        (4.0, 10.0, 0.017, 3.1, 0.18),
+    ]
+    for deg0, detune, rate, phase, amp in voices:
+        deg = deg0 + 0.85 * np.sin(2 * np.pi * rate * t + phase)
+        f = pitch(deg) * 2 ** (detune / 1200.0)
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        body = np.zeros_like(t)
+        for h in range(1, 7):
+            body += (1.0 / h**1.25) * np.sin(h * ph)
+        # 低通随 slow envelope 缓慢开合，整体呼吸
+        cutoff = 620.0 + 260.0 * (0.5 + 0.5 * np.sin(2 * np.pi * 0.013 * t + phase))
+        filt = np.zeros_like(body)
+        acc = 0.0
+        for i in range(n):
+            a = 1.0 - np.exp(-2 * np.pi * cutoff[i] / SR)
+            acc += a * (body[i] - acc)
+            filt[i] = acc
+        swell = (0.55 + 0.45 * (0.5 + 0.5 * np.sin(2 * np.pi * 0.019 * t + phase)))
+        audio += amp * 0.12 * swell * filt
+
+
+def bass_drone(audio, duration):
+    """低音提琴持续音：连续频率漂移 + 三次泛音，无重复触发。"""
+    n, t = len(audio), np.arange(len(audio)) / SR
+    f = ROOT / 2 * (1.0 + 0.0016 * np.sin(2 * np.pi * 0.011 * t + 0.8)
+                    + 0.0009 * np.sin(2 * np.pi * 0.017 * t + 2.3))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    tone = np.sin(ph) + 0.28 * np.sin(2 * ph) + 0.09 * np.sin(3 * ph)
+    swell = 0.6 + 0.4 * (0.5 + 0.5 * np.sin(2 * np.pi * 0.009 * t + 1.1))
+    audio += 0.045 * swell * tone
 
 
 def make_bgm(duration, path):
     n = int(SR * duration)
     audio = np.zeros(n, dtype=np.float64)
+    bass_drone(audio, duration)
+    string_pad(audio, duration)
+
+    ev = build_events(duration)
+    for pos, f0, dur, si in ev:
+        amp = 0.155 if si != 99 else 0.115
+        if si in (3, 9):
+            amp *= 1.10
+        piano_note(audio, pos, f0, dur, amp, si == 99)
+
+    # 极轻气声层，避免纯合成器的干涩
     rng = np.random.default_rng(SEED)
-    ev = events_of(duration)
-
-    # 不循环底床：两个不可公度慢漂移的脉冲星谐波，无和弦表
+    air = one_pole_lp(rng.normal(size=n), 1400.0)
     t = np.arange(n) / SR
-    bed = 0.0034 * (0.6 + 0.4 * np.sin(2 * np.pi * 0.011 * t + 0.7) ** 2) \
-        * np.sin(2 * np.pi * ROOT / 2 * (1 + 0.0006 * np.sin(2 * np.pi * 0.007 * t)) * t)
-    bed += 0.0021 * np.sin(2 * np.pi * ROOT * 1.5 * (1 + 0.0009 * np.sin(2 * np.pi * 0.013 * t)) * t)
-    audio += bed
-
-    # 脉冲星主旋律：每个 Moser 事件一音，分组处加重并抬八度
-    for i, (pos, deg, accent, duty) in enumerate(ev):
-        shift = int(MD[(i * 13 + 5) % len(MD)]) // 16 % 2
-        f0 = pitch(deg + shift) * (2.0 if accent and i % 11 == 0 else 1.0)
-        pulsar_note(audio, pos, f0, 0.45 + 0.30 * (duty / 0.17),
-                    0.115 if accent else 0.078, duty, rng)
-
-    # 频移铃：分组重音处稀疏进入，搬移比由 Moser 序列决定
-    for i, (pos, deg, accent, duty) in enumerate(ev):
-        if accent:
-            ratio = 1.37 + 0.35 * ((int(MD[(i * 17) % len(MD)]) // 4) % 5)
-            freqshift_bell(audio, pos + 0.03, pitch(deg + 7), 2.6 + 0.5 * (duty / 0.17),
-                           0.055, ratio, rng)
-
-    # 模态拨弦低音：沿 Moser 序列不规则进入
-    pos, k = 0.10, 0
-    while pos < duration - 2.5:
-        deg = (int(MD[(k * 19 + 2) % len(MD)]) // 4) % 7
-        modal_pluck(audio, pos, pitch(deg) / 2, 1.2, 0.085)
-        pos += GROUP * (0.85 + 0.30 * ((int(MD[(k * 5) % len(MD)]) % 7) / 6.0))
-        k += 1
+    audio += 0.0022 * air * (0.5 + 0.5 * np.sin(2 * np.pi * 0.008 * t + 0.3))
 
     fade = np.ones(n)
-    fi, fo = int(0.4 * SR), int(1.4 * SR)
+    fi, fo = int(0.8 * SR), int(2.0 * SR)
     fade[:fi] = np.linspace(0.0, 1.0, fi)
     fade[-fo:] = np.linspace(1.0, 0.0, fo)
-    audio = np.tanh(1.35 * audio * fade) / 1.35
+    audio = np.tanh(1.20 * audio * fade) / 1.20
     peak = np.max(np.abs(audio)) + 1e-12
     audio = 0.82 * audio / peak
     with wave.open(str(path), "wb") as wf:
@@ -186,8 +195,20 @@ def make_bgm(duration, path):
         wf.setsampwidth(2)
         wf.setframerate(SR)
         wf.writeframes((audio * 32767).astype(np.int16).tobytes())
-    print(f"配乐生成: {path}  ({duration:.2f}s, moser-de-bruijn, B Dorian)")
-    print(f"  MD(0..15) = {[int(v) for v in MD[:16]]}")
+    print(f"配乐生成: {path}  ({duration:.2f}s, F 大调五声, 抒情旋律版)")
+    print(f"  音符数 {len(ev)}，首 8 音: "
+          f"{[(round(p, 2), round(f, 1)) for p, f, _, _ in ev[:8]]}")
+
+
+def one_pole_lp(x, cutoff, dt=1.0 / SR):
+    a = 1.0 - np.exp(-2.0 * np.pi * cutoff * dt)
+    y = np.zeros_like(x)
+    acc = 0.0
+    av = float(a)
+    for i in range(len(x)):
+        acc += av * (x[i] - acc)
+        y[i] = acc
+    return y
 
 
 def discover_old_bgms():
@@ -226,7 +247,6 @@ def verify(path):
         print(f"  vs {p.parent.name}/{p.stem:24s}: {cos:+.4f}")
     print(f"  共检验 {len(old)} 部旧片，最大 |cos| = {worst:.4f} "
           f"→ {'通过 (<0.1)' if worst < 0.1 else '未通过'}")
-    # 自相关前低通 + 降采样，避免高频混叠伪峰
     xl = one_pole_lp(x, 4000.0 / step)
     z = xl[::4] - xl[::4].mean()
     ac = np.fft.irfft(np.abs(np.fft.rfft(z)) ** 2)[: len(z)]
