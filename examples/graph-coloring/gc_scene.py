@@ -455,13 +455,13 @@ def render_frame(data, idx):
     d = ImageDraw.Draw(im)
 
     fade = min(1.0, t / 1.4)
-    paste_faded(im, TITLE, W // 2, 46, fade)
-    paste_faded(im, SUB, W // 2, 92, fade)
+    paste_faded(im, TITLE, W // 2, 78, fade)
+    paste_faded(im, SUB, W // 2, 124, fade)
     w, h = WATER.size
-    paste_faded(im, WATER, W - 20 - w // 2, 46, fade)
+    paste_faded(im, WATER, W - 20 - w // 2, 78, fade)
 
     # 固定公式链
-    fy = 118
+    fy = 150
     d.line([(20, fy + 66), (W - 20, fy + 66)], fill=GRID, width=1)
     paste_fit(im, formula_img("proper"), (24, fy + 6), 320, 52)
     paste_fit(im, formula_img("chromatic"), (360, fy + 6), 470, 52)
@@ -471,12 +471,12 @@ def render_frame(data, idx):
 
     MARGIN, GUTTER = 20, 16
     pw = (W - 2 * MARGIN - GUTTER) // 2
-    left = (MARGIN, 214, MARGIN + pw, 1148)
-    right = (MARGIN + pw + GUTTER, 214, W - MARGIN, 1148)
+    left = (MARGIN, 246, MARGIN + pw, 1180)
+    right = (MARGIN + pw + GUTTER, 246, W - MARGIN, 1180)
     left_panel(im, d, left, t)
     right_panel(im, d, right, t)
 
-    top = 1162
+    top = 1194
     d.rectangle((0, top, W, H), fill=(20, 22, 26))
     d.line([(0, top), (W, top)], fill=GRID, width=1)
     d.rectangle((MARGIN, top + 14, W - MARGIN, top + 16), fill=(48, 52, 58))

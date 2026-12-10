@@ -65,31 +65,31 @@ check("贪心步骤 forb/最小可用一致", steps_ok)
 print("\n=== 布局边界 ===")
 W, H = S.W, S.H
 # 左栏顶点最远半径
-cx, cy = 20 + 256, 214 + 350
+cx, cy = 20 + 256, 246 + 350
 R = 178.0
 maxx = cx + R + 24
 minx = cx - R - 24
 maxy = cy + R + 24
 miny = cy - R - 24
-left_box = (20, 214, 20 + (W - 40 - 16) // 2, 1148)
+left_box = (20, 246, 20 + (W - 40 - 16) // 2, 1180)
 check("左栏顶点不越界(X)", minx > left_box[0] and maxx < left_box[2],
       "x∈[%.0f,%.0f] box_x=[%d,%d]" % (minx, maxx, left_box[0], left_box[2]))
 check("左栏顶点不越界(Y)", miny > left_box[1] and maxy < left_box[3],
       "y∈[%.0f,%.0f] box_y=[%d,%d]" % (miny, maxy, left_box[1], left_box[3]))
 # 左栏结论行不越界
-check("左栏结论行在框内", 214 + 856 + 40 + 24 < 1148,
-      "bottom=%d" % (214 + 856 + 40 + 24))
+check("左栏结论行在框内", 246 + 856 + 40 + 24 < 1180,
+      "bottom=%d" % (246 + 856 + 40 + 24))
 # 右栏步骤表末行不越界
 pw = (W - 40 - 16) // 2
 rx0 = 20 + pw + 16
 x0 = rx0
-y0 = 214
+y0 = 246
 row0 = (y0 + 452) + 34 + 26
 rowh = 30
 last_row_bottom = row0 + 6 * rowh
 ry0 = last_row_bottom + 18
 concl_bottom = ry0 + 132 + 62 + 20
-check("右栏结论行在框内", concl_bottom < 1148, "bottom=%d" % concl_bottom)
+check("右栏结论行在框内", concl_bottom < 1180, "bottom=%d" % concl_bottom)
 
 print("\n=== 关键帧状态 ===")
 for t in [0.5, 2.4, 3.5, 6.5, 8.5, 10.5, 12.5, 14.5, 18.0, 21.5]:
