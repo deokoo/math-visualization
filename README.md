@@ -4,7 +4,7 @@
 
 > Python/Manim math animations: one new visualization every day, rendered offline without LaTeX, each with its own non-looping synthesized score.
 
-## 已收录作品（41 · 四风格轮换）
+## 已收录作品（42 · 四风格轮换）
 
 主表只做索引，**每个案例的详细说明（公式链、分镜、技术要点、运行命令）都在各自的 `examples/<主题>/README.md` 里**，新增案例时只加一行，主 README 不会越写越长。
 
@@ -51,8 +51,9 @@
 | 39 | 奇异值分解入门 | **线性代数入门 · 风格 A 公式链**：单位圆经 V 转置、西格玛拉伸、U 再旋转变成椭圆，长短半轴就是 σ1=4.13 与 σ2=0.97，输入 v1 映到输出 u1，A 拆成两个秩一变换之和 | [README](examples/svd-intro/README.md) |
 | 40 | 张成空间与线性相关 | **线性代数入门 · 风格 B 曲面复刻**：实心张成面 P=sa+tb 随 b 转向 a 逐渐收窄、塌成一条细线，det 从 1.399 归零，无关铺满平面(dim2)、相关退化直线(dim1) | [README](examples/span-linear-independence/README.md) |
 | 41 | 对角化 | **线性代数入门 · 风格 C 仪表盘**：A 只沿两条特征线分别拉伸 5 倍与 2 倍，并排成 P、对角化成 D 得 A=PDP⁻¹，幂次 Aⁿ=PDⁿP⁻¹ 一眼算出，剪切矩阵凑不齐基无法对角化 | [README](examples/diagonalization/README.md) |
+| 42 | 图着色 | **离散数学开篇 · 风格 D 双面板**：轮图 W₅ 外围奇圈至少 3 色、中心与五点全相邻再需第 4 色，按度降序贪心借邻接矩阵高亮逐点染色，χ(W₅)=4 恰是下界与上界相遇 | [README](examples/graph-coloring/README.md) |
 
-后续会持续加入更多数学可视化主题（线性代数入门系列、微分方程、离散数学、组合数学等），每日一篇。
+后续会持续加入更多数学可视化主题（组合数学与离散数学系列、微分方程、线性代数入门等），每日一篇。
 
 ### 新增案例时这样做
 
