@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""每日数学动画 · 组合离散 · 鸽巢原理（风格 B 实心曲面复刻）
+"""每日数学动画 · 组合离散 · 鸽巢原理（离散图示主导版 · 风格 B 暗底质感）
 
 1080x1350 / 30fps / 22s。纯 numpy + PIL 逐帧，无 Manim、无 LaTeX。
-实心曲面：平均负载 z = N/k，横轴盒子数 k，纵轴物品数 N。
-暗琥珀等高线 N/k = m 是「保证下限」的临界线：越过第 m 条，必有一盒 >= m+1 件。
-逐格朗伯着色 + 1px 极细网格 + 8 层暗琥珀等高线 + 6.3°/s 持续旋转。
+主体是「鸽子飞入鸽巢」离散图示：鸽笼盒子 + 飞入轨迹 + 笼内堆叠小球，
+经典 n+1 进 n -> 必有一巢至少 2；推广 N 件进 k 盒 -> 必有一盒至少 ceil(N/k)。
+保留 B 风格暗底 #131211、青/红边缘、琥珀临界线、极简排版与缓慢平滑运动，
+但画面主体是离散几何图示而非连续曲面（离散主题对风格 B 的豁免）。
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ FORM = os.path.join(HERE, "formulas")
 os.makedirs(FORM, exist_ok=True)
 
 BG = (19, 18, 17)
+PANEL = (23, 25, 28)
 TEXT = (236, 232, 220)
 DIM = (126, 132, 141)
 GRID = (104, 110, 114)
@@ -38,6 +40,7 @@ CYAN = (74, 214, 200)
 RED = (232, 104, 88)
 AMBER = (222, 150, 96)
 GOLD = (240, 210, 150)
+DOVE = (224, 236, 232)
 
 FONT_CN = "C:/Windows/Fonts/msyh.ttc"
 _MPL_TTF = os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf")
@@ -46,29 +49,14 @@ FONT_EN = os.path.join(_MPL_TTF, "DejaVuSans.ttf")
 FFMPEG_DEFAULT = "C:/Users/admin/WorkBuddy/2026-11-17-10-23-42/manim_gaussian/ffmpeg.exe"
 FFMPEG = FFMPEG_DEFAULT if os.path.exists(FFMPEG_DEFAULT) else __import__("imageio_ffmpeg").get_ffmpeg_exe()
 
-# ---------- 曲面定义 ----------
-KMIN, KMAX = 1.0, 12.0
-NMIN, NMAX = 1.0, 24.0
-UK, UN = 52, 44
-KGRID = np.linspace(KMIN, KMAX, UK)
-NGRID = np.linspace(NMIN, NMAX, UN)
-KK, NN = np.meshgrid(KGRID, NGRID, indexing="ij")
-RR = NN / KK
-
-XW = -1.30 + 2.60 * (KK - KMIN) / (KMAX - KMIN)
-YW = -1.30 + 2.60 * (NN - NMIN) / (NMAX - NMIN)
-ZW = 1.75 * RR / (RR + 3.0)          # 压缩显示高度；等高线仍按真实 N/k=m 画
-
-CX, CY, SCALE = 540.0, 596.0, 168.0
-LEVELS = (1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0, 14.0)   # 8 层暗琥珀等高线
-
 CN_FONT = {}
 EN_FONT = {}
+DOVE_SPRITE = None
 
 
 def fonts():
     if not CN_FONT:
-        for px in (46, 26, 23, 21, 19, 17):
+        for px in (46, 26, 23, 21, 19, 17, 15):
             CN_FONT[px] = ImageFont.truetype(FONT_CN, px)
         for px in (21, 17, 14, 12):
             EN_FONT[px] = ImageFont.truetype(FONT_EN, px)
@@ -142,8 +130,8 @@ PHASES = [
      "平均负载 N/k：不管怎么放，总有一个巢不低于平均值",
      "AVERAGE LOAD N/K: SOME HOLE REACHES AT LEAST THE AVERAGE"),
     ("contour", 8.0, 13.0,
-     "等高线 N/k = m：越过第 m 条，保证下限就升到 m+1",
-     "LEVEL SETS N/K = M: THE GUARANTEED BOUND STEPS UP"),
+     "推广：N 件进 k 盒，若 N 大于 k 乘 m-1，必有一盒至少 m 件",
+     "GENERALIZED: IF N > K(M-1), SOME BOX HOLDS AT LEAST M"),
     ("bins", 13.0, 17.5,
      "最均匀的放法也要堆到 ceil(N/k)：10 只进 3 巢 = 4,3,3",
      "EVEN THE BALANCED PACKING REACHES CEIL(N/K): 10 INTO 3 = 4,3,3"),
@@ -154,24 +142,27 @@ PHASES = [
 
 
 def phase_at(t):
+    # PHASES 元组: (name, start, end, cap, sub) —— 必须按结束时间 end=p[2] 判定，
+    # 用 p[1](start) 会导致每个阶段整体提前一档。
     for p in PHASES:
-        if t < p[1]:
+        if t < p[2]:
             return p
     return PHASES[-1]
 
 
-KEYS = [(0.0, 12.0, 13.0), (4.0, 12.0, 13.0), (7.5, 3.0, 8.0),
-        (11.0, 3.0, 10.0), (DURATION, 3.0, 10.0)]
+# 每个阶段的离散场景：(盒数 k, 堆叠分布 dist)，dist 之和 = 物品数
+PHASE_STATE = {
+    "intro":    (4, [2, 1, 1, 1]),   # 5 只进 4 巢 -> 经典 n+1 进 n
+    "average":  (3, [2, 2, 2]),      # 6 只进 3 巢 -> 平均 2
+    "contour":  (3, [4, 3, 3]),      # 10 只进 3 巢 -> m=4 临界
+    "bins":     (3, [4, 3, 3]),      # 最均匀 4,3,3
+    "final":    (3, [4, 3, 3]),      # 推广 ceil(10/3)=4
+}
 
-
-def marker_at(t):
-    for i in range(len(KEYS) - 1):
-        t0, k0, n0 = KEYS[i]
-        t1, k1, n1 = KEYS[i + 1]
-        if t <= t1:
-            u = smooth((t - t0) / (t1 - t0)) if t1 > t0 else 0.0
-            return k0 + (k1 - k0) * u, n0 + (n1 - n0) * u
-    return KEYS[-1][1], KEYS[-1][2]
+# 保留旧接口（precheck/外部可能引用）
+KMIN, KMAX = 1.0, 12.0
+NMIN, NMAX = 1.0, 24.0
+LEVELS = (1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0, 14.0)
 
 
 def guarantee(k, N):
@@ -184,198 +175,220 @@ def balanced(k, N):
     return [q + 1] * r + [q] * (k - r)
 
 
-def project(P, phi):
-    ca, sa = np.cos(phi), np.sin(phi)
-    Xr = P[..., 0] * ca - P[..., 1] * sa
-    Yr = P[..., 0] * sa + P[..., 1] * ca
-    px = CX + Xr * SCALE
-    py = CY - P[..., 2] * SCALE * 0.92 + Yr * SCALE * 0.38
-    return px, py, Yr + 0.45 * P[..., 2]
+def marker_at(t):
+    """兼容旧接口：返回当前阶段 (k, N)。"""
+    k, dist = PHASE_STATE[phase_at(t)[0]]
+    return float(k), float(sum(dist))
 
 
-def surface_normals(phi):
-    dZdX, dZdY = np.gradient(ZW, XW[:, 0], YW[0, :])
-    nx, ny, nz = -dZdX, -dZdY, np.ones_like(ZW)
-    ln = np.sqrt(nx * nx + ny * ny + nz * nz) + 1e-12
-    nx, ny, nz = nx / ln, ny / ln, nz / ln
-    ca, sa = np.cos(phi), np.sin(phi)
-    nrx = nx * ca - ny * sa
-    nry = nx * sa + ny * ca
-    nrz = nz
-    facing = nry + 0.42 * nrz
-    flip = facing < 0
-    nrx, nry, nrz = [np.where(flip, -v, v) for v in (nrx, nry, nrz)]
-    return nrx, nry, nrz, flip
+def dove_sprite(size=40):
+    """简洁侧面鸽子图标（RGBA，缓存），朝右，飞行时旋转。"""
+    global DOVE_SPRITE
+    if DOVE_SPRITE is not None:
+        return DOVE_SPRITE
+    pad = 10
+    im = Image.new("RGBA", (size + 2 * pad, size + 2 * pad), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = size / 2 + pad
+    body = (*DOVE, 255)
+    wing = (int(DOVE[0] * 0.80), int(DOVE[1] * 0.84), int(DOVE[2] * 0.86), 255)
+    d.ellipse((c - size * 0.40, c - size * 0.16, c + size * 0.28, c + size * 0.22), fill=body)
+    d.ellipse((c + size * 0.20, c - size * 0.32, c + size * 0.46, c - size * 0.04), fill=body)
+    d.polygon([(c + size * 0.45, c - size * 0.20),
+               (c + size * 0.62, c - size * 0.14),
+               (c + size * 0.45, c - size * 0.08)], fill=(240, 188, 116, 255))
+    d.polygon([(c - size * 0.38, c - size * 0.02),
+               (c - size * 0.60, c - size * 0.22),
+               (c - size * 0.54, c + size * 0.06)], fill=body)
+    d.ellipse((c - size * 0.14, c - size * 0.14, c + size * 0.18, c + size * 0.10), fill=wing)
+    d.ellipse((c + size * 0.34, c - size * 0.25, c + size * 0.39, c - size * 0.20),
+              fill=(26, 30, 34, 255))
+    DOVE_SPRITE = im
+    return im
 
 
-def draw_base(d, phi, alpha):
-    z0 = -0.06
-    mint = (148, 204, 192)
-    for i in range(9):
-        x = -1.30 + 2.60 * i / 8
-        pts = np.stack((np.full(41, x), np.linspace(-1.3, 1.3, 41), np.full(41, z0)), axis=-1)
-        px, py, _ = project(pts, phi)
-        d.line(np.stack((px, py), axis=-1).tolist(), fill=(*mint, int(alpha * 0.05)), width=1)
-    for j in range(9):
-        y = -1.30 + 2.60 * j / 8
-        pts = np.stack((np.linspace(-1.3, 1.3, 41), np.full(41, y), np.full(41, z0)), axis=-1)
-        px, py, _ = project(pts, phi)
-        d.line(np.stack((px, py), axis=-1).tolist(), fill=(*mint, int(alpha * 0.05)), width=1)
-
-
-def contour_points(m):
-    k0 = max(KMIN, NMIN / m)
-    k1 = min(KMAX, NMAX / m)
-    if k1 <= k0:
-        return None
-    kk = np.linspace(k0, k1, 120)
-    nn = m * kk
-    xw = -1.30 + 2.60 * (kk - KMIN) / (KMAX - KMIN)
-    yw = -1.30 + 2.60 * (nn - NMIN) / (NMAX - NMIN)
-    zw = 1.75 * m / (m + 3.0)
-    return np.stack((xw, yw, np.full_like(kk, zw)), axis=-1)
-
-
-def draw_surface(img, t, alpha, hot_level=None):
-    d = ImageDraw.Draw(img, "RGBA")
-    phi = np.deg2rad(52.0 + 6.3 * t)
-
-    P = np.stack((XW, YW, ZW), axis=-1)
-    px, py, depth = project(P, phi)
-    nrx, nry, nrz, flip = surface_normals(phi)
-    lx, ly, lz = -0.40, 0.55, 0.72
-    nl = math.sqrt(lx * lx + ly * ly + lz * lz)
-    lx, ly, lz = lx / nl, ly / nl, lz / nl
-    lam = np.maximum(0.0, nrx * lx + nry * ly + nrz * lz)
-    zr = (RR - RR.min()) / (RR.max() - RR.min() + 1e-9)
-    tone = np.clip((0.24 * zr + 0.76 * lam) * np.where(flip, 0.70, 1.0), 0.0, 1.15)
-
-    draw_base(d, phi, alpha)
-
-    lo = np.array((38, 106, 110), dtype=float)
-    hi = np.array((178, 224, 212), dtype=float)
-    fill_alpha = int(alpha * 0.86)
-    faces = []
-    for i in range(UK - 1):
-        for j in range(UN - 1):
-            dep = float(0.25 * (depth[i, j] + depth[i + 1, j]
-                                + depth[i + 1, j + 1] + depth[i, j + 1]))
-            tone_c = float(0.6 * tone[i, j] + 0.4 * tone[i + 1, j + 1])
-            spec = max(0.0, (tone_c - 0.86) / 0.29) ** 2 * 24.0
-            col = lo + (hi - lo) * min(1.0, tone_c) + spec
-            c = tuple(int(np.clip(v, 0, 255)) for v in col)
-            poly = [(px[i, j], py[i, j]), (px[i + 1, j], py[i + 1, j]),
-                    (px[i + 1, j + 1], py[i + 1, j + 1]), (px[i, j + 1], py[i, j + 1])]
-            faces.append((dep, poly, c))
-    faces.sort(key=lambda f: f[0])
-    for _, poly, col in faces:
-        d.polygon(poly, fill=(*col, fill_alpha))
-
-    # 1px 极细网格
-    for k0 in KGRID[::3]:
-        xw = -1.30 + 2.60 * (k0 - KMIN) / (KMAX - KMIN)
-        pts = np.stack((np.full(UN, xw), YW[0, :], 1.75 * (NGRID / k0) / (NGRID / k0 + 3.0)), axis=-1)
-        x, y, dep = project(pts, phi)
-        a = int(alpha * (0.08 + 0.13 * (float(np.mean(dep)) + 1.0) / 2.0))
-        d.line(np.stack((x, y), axis=-1).tolist(),
-               fill=(206, 244, 232, int(np.clip(a, 0, 255))), width=1)
-    for n0 in NGRID[::3]:
-        yw = -1.30 + 2.60 * (n0 - NMIN) / (NMAX - NMIN)
-        zz = 1.75 * (n0 / KGRID) / (n0 / KGRID + 3.0)
-        pts = np.stack((XW[:, 0], np.full(UK, yw), zz), axis=-1)
-        x, y, dep = project(pts, phi)
-        a = int(alpha * (0.08 + 0.13 * (float(np.mean(dep)) + 1.0) / 2.0))
-        d.line(np.stack((x, y), axis=-1).tolist(),
-               fill=(206, 244, 232, int(np.clip(a, 0, 255))), width=1)
-
-    # 暗琥珀等高线：N/k = m（保证下限临界线）
-    for idx, m in enumerate(LEVELS):
-        pts = contour_points(m)
-        if pts is None:
-            continue
-        x, y, dep = project(pts, phi)
-        base_a = 0.30 + 0.26 * (float(np.mean(dep)) + 1.0) / 2.0
-        if hot_level is not None and abs(m - hot_level) < 1e-6:
-            a = int(alpha * min(1.0, base_a + 0.45))
-            d.line(np.stack((x, y), axis=-1).tolist(),
-                   fill=(*GOLD, int(np.clip(a, 0, 255))), width=3)
-            # 底座投影
-            zp = np.stack((pts[..., 0], pts[..., 1], np.full(len(pts), -0.06)), axis=-1)
-            bx, by, _ = project(zp, phi)
-            d.line(np.stack((bx, by), axis=-1).tolist(), fill=(*AMBER, int(alpha * 0.22)), width=1)
-        else:
-            a = int(alpha * base_a)
-            if idx == len(LEVELS) - 1:
-                a = int(a * 1.18)
-            d.line(np.stack((x, y), axis=-1).tolist(),
-                   fill=(*AMBER, int(np.clip(a, 0, 255))), width=1)
-    return phi
-
-
-def draw_marker(img, t, phi, alpha):
-    d = ImageDraw.Draw(img, "RGBA")
-    k, N = marker_at(t)
-    xw = -1.30 + 2.60 * (k - KMIN) / (KMAX - KMIN)
-    yw = -1.30 + 2.60 * (N - NMIN) / (NMAX - NMIN)
-    z = 1.75 * (N / k) / (N / k + 3.0)
-    px, py, _ = project(np.array([[xw, yw, z]]), phi)
-    bx, by, _ = project(np.array([[xw, yw, -0.06]]), phi)
-    mx, my = float(px[0]), float(py[0])
-    d.line([(mx, my), (float(bx[0]), float(by[0]))], fill=(*GOLD, int(alpha * 0.45)), width=1)
-    d.ellipse((mx - 11, my - 11, mx + 11, my + 11), fill=(*GOLD, 46))
-    d.ellipse((mx - 5, my - 5, mx + 5, my + 5), fill=(*GOLD, int(alpha * 0.96)))
-    g = guarantee(k, N)
-    cn(d, (mx, my - 24), "%d 件 / %d 盒, 下限 %d" % (int(round(N)), int(round(k)), g),
-       19, GOLD, anchor="mm")
-    return k, N
-
-
-def draw_bins(img, t, alpha):
-    d = ImageDraw.Draw(img, "RGBA")
-    k, N = marker_at(t)
-    ki = int(round(k)); Ni = int(round(N))
-    vals = balanced(ki, Ni)
-    mx = max(vals)
-    g = guarantee(ki, Ni)
-    box = (70, 836, 1010, 960)
-    d.rounded_rectangle(box, radius=7, fill=(24, 25, 27, 224), outline=(*GRID, 130), width=1)
-    cn(d, (94, 857), "最均匀分配（最满的盒子 = ceil(N/k) = %d）" % g, 19, DIM, anchor="lm")
-    en(d, (986, 858), "k=%d  N=%d  max>=%d" % (ki, Ni, g), 14, DIM, anchor="rm")
-
-    n = len(vals)
-    if n <= 4:
-        bw, gap = 34, 18
-    elif n <= 6:
-        bw, gap = 24, 12
-    elif n <= 9:
-        bw, gap = 15, 8
+def cage_geometry(k):
+    """返回 k 个鸽巢的 (x0, x1, top, bottom) 列表。"""
+    if k <= 3:
+        w, gap = 200, 66
+    elif k == 4:
+        w, gap = 168, 46
     else:
-        bw, gap = 9, 5
-    total = n * bw + (n - 1) * gap
-    x0 = 540 - total / 2
-    ytop = 882
-    rowh = 15
-    rows_cap = max(4, mx)
-    for i, v in enumerate(vals):
-        bx0 = x0 + i * (bw + gap)
-        full = (v == mx)
-        col = RED if full else CYAN
-        d.rounded_rectangle((bx0, ytop, bx0 + bw, ytop + rowh * rows_cap), radius=2,
-                            fill=(40, 42, 46, 220), outline=(*GRID, 110), width=1)
-        br = min(6.0, (bw - 4) / 2.0)
-        bcx = bx0 + bw / 2.0
-        for r in range(v):
-            cy = ytop + rowh * rows_cap - 8 - r * rowh
-            d.ellipse((bcx - br, cy - br, bcx + br, cy + br), fill=(*col, int(alpha * 0.95)))
-        if full:
-            d.line([(bx0 - 1, ytop - 2), (bx0 + bw + 1, ytop - 2)], fill=(*RED, int(alpha * 0.9)), width=2)
+        w, gap = 118, 26
+    total = k * w + (k - 1) * gap
+    x_start = (W - total) / 2.0
+    top, bottom = 588.0, 872.0
+    return [(x_start + i * (w + gap), x_start + i * (w + gap) + w, top, bottom)
+            for i in range(k)]
+
+
+def build_dove_order(dist):
+    """按轮次展开每只鸽子：(box_idx, layer, order)。轮次保证逐个填满到最满盒。"""
+    out = []
+    order = 0
+    maxc = max(dist)
+    for layer in range(maxc):
+        for box_i, cnt in enumerate(dist):
+            if cnt > layer:
+                out.append((box_i, layer, order))
+                order += 1
+    return out
+
+
+def fly_position(t_local, order, box_center_x, bottom, layer, n_total):
+    """抛物线飞入：起点分散在上方，终点是盒内堆叠位置。返回 (x, y, p)。"""
+    stagger = min(0.42, 2.6 / max(1, n_total - 1))
+    start = 0.30 + order * stagger
+    fly_dur = 0.70
+    p = smooth((t_local - start) / fly_dur)
+    sx = 540.0 + (((order * 137) % 7) - 3) * 86.0
+    sy = 288.0
+    ex = box_center_x
+    ey = bottom - 26.0 - layer * 52.0
+    x = sx + (ex - sx) * p
+    y = sy + (ey - sy) * p - 96.0 * math.sin(math.pi * p)
+    return x, y, p
+
+
+def paste_dove(img, cx, cy, angle_deg, scale, alpha):
+    sprite = dove_sprite()
+    rot = sprite.rotate(angle_deg, resample=Image.Resampling.BICUBIC, expand=True)
+    rot = rot.resize((max(1, int(rot.width * scale)), max(1, int(rot.height * scale))),
+                     Image.Resampling.LANCZOS)
+    if alpha < 255:
+        rot = rot.copy()
+        rot.putalpha(rot.getchannel("A").point(lambda v: v * alpha // 255))
+    img.alpha_composite(rot, (int(cx - rot.width / 2), int(cy - rot.height / 2)))
+
+
+def draw_cages(img, t, alpha, hot_box=None, threshold=None):
+    """画鸽巢盒子 + 飞入中的鸽子 + 已落定的堆叠球。"""
+    d = ImageDraw.Draw(img, "RGBA")
+    name = phase_at(t)[0]
+    k, dist = PHASE_STATE[name]
+    t_local = t - phase_at(t)[1]
+    if name == "final":
+        # 推广总结：直接呈现已堆好的 4,3,3，不再重播飞入，给结论留足镜头
+        t_local = 6.0
+    cages = cage_geometry(k)
+    doves = build_dove_order(dist)
+    n_total = len(doves)
+
+    # 阶段开头鸽巢淡入
+    app = smooth(t_local / 0.35) * alpha / 255.0
+
+    # 盒内已落定数量
+    landed = [0] * k
+    flying = []
+    for box_i, layer, order in doves:
+        x0, x1, top, bottom = cages[box_i]
+        x, y, p = fly_position(t_local, order, (x0 + x1) / 2.0, bottom, layer, n_total)
+        if p >= 0.995:
+            landed[box_i] += 1
+        elif p > 0.0:
+            flying.append((box_i, layer, order, x, y, p))
+
+    for i, (x0, x1, top, bottom) in enumerate(cages):
+        hot = (hot_box == i)
+        edge = (*RED, int(235 * app)) if hot else (*GRID, int(165 * app))
+        d.rounded_rectangle((x0, top, x1, bottom), radius=9,
+                            fill=(*PANEL, int(238 * app)), outline=edge, width=3 if hot else 2)
+        # 顶部开口虚线
+        seg = 9
+        xx = x0 + 8
+        while xx < x1 - 8:
+            d.line([(xx, top + 4), (min(xx + seg, x1 - 8), top + 4)],
+                   fill=(*CYAN, int(90 * app)), width=1)
+            xx += seg * 2
+        # 盒号
+        cn(d, ((x0 + x1) / 2.0, bottom + 30), "巢 %d" % (i + 1), 19,
+           RED if hot else DIM)
+        # 已落定的鸽子（堆叠小球）
+        for layer in range(landed[i]):
+            cy = bottom - 26.0 - layer * 52.0
+            col = RED if hot else CYAN
+            r = 15
+            d.ellipse(((x0 + x1) / 2.0 - r, cy - r, (x0 + x1) / 2.0 + r, cy + r),
+                      fill=(*col, int(230 * app)))
+            d.ellipse(((x0 + x1) / 2.0 - r + 3, cy - r + 3,
+                       (x0 + x1) / 2.0 + r - 3, cy + r - 3),
+                      outline=(*BG, int(90 * app)), width=1)
+        # 盒内计数（右上角）
+        if landed[i] > 0:
+            cn(d, (x1 - 22, top + 22), str(landed[i]), 21, RED if hot else GOLD)
+
+    # 飞入中的鸽子
+    for box_i, layer, order, x, y, p in flying:
+        ang = -46.0 + 92.0 * p  # 俯冲 -> 拉平
+        sc = 0.62 + 0.06 * math.sin(math.pi * p)
+        # 轨迹拖尾
+        for q in range(4):
+            tq = max(0.0, p - 0.06 * (q + 1))
+            sx = 540.0 + (((order * 137) % 7) - 3) * 86.0
+            ex = (cages[box_i][0] + cages[box_i][1]) / 2.0
+            tx = sx + (ex - sx) * tq
+            ty = 288.0 + ((cages[box_i][3] - 26.0 - layer * 52.0) - 288.0) * tq \
+                 - 96.0 * math.sin(math.pi * tq)
+            tr = 3 - 0.45 * q   # 递减但始终 > 0，避免半径归零触发 PIL 报错
+            d.ellipse((tx - tr, ty - tr, tx + tr, ty + tr),
+                      fill=(*AMBER, int((34 - q * 7) * app)))
+        paste_dove(img, x, y, ang, sc, int(255 * app))
+
+    # 琥珀临界线：threshold 阶段标出 m
+    if threshold is not None:
+        x0, x1, top, bottom = cages[0]
+        ly = bottom - 26.0 - (threshold - 1) * 52.0 - 15.0
+        d.line([(x0 - 30, ly), (cages[-1][1] + 30, ly)],
+               fill=(*AMBER, int(150 * app)), width=1)
+        en(d, (cages[-1][1] + 40, ly), "m=%d" % threshold, 14, AMBER, anchor="lm")
+        cn(d, (540, 250), "临界线：越过它，必有一盒至少 %d 件" % threshold, 23, AMBER)
+
+
+def draw_box_balls(img, t, alpha):
+    """bins 阶段：盒子-球柱状图特写，直观显示 4,3,3 与 ceil。"""
+    d = ImageDraw.Draw(img, "RGBA")
+    k, dist = PHASE_STATE["bins"]
+    t_local = t - PHASES[3][1]
+    app = smooth(t_local / 0.4) * alpha / 255.0
+    mx = max(dist)
+    w, gap = 210, 78
+    total = k * w + (k - 1) * gap
+    xs = (W - total) / 2.0
+    bottom = 846.0
+    ball_r, step = 22, 58
+    top = bottom - (mx + 1) * step
+
+    cn(d, (540, 286), "最均匀的放法：4, 3, 3", 26, TEXT)
+    en(d, (540, 326), "BALANCED PACKING: CEIL(10/3) = 4", 17, DIM)
+
+    for i, cnt in enumerate(dist):
+        x0 = xs + i * (w + gap)
+        x1 = x0 + w
+        hot = (cnt == mx)
+        edge = (*RED, int(240 * app)) if hot else (*GRID, int(170 * app))
+        d.rounded_rectangle((x0, top, x1, bottom), radius=10,
+                            fill=(*PANEL, int(240 * app)), outline=edge, width=3 if hot else 2)
+        for layer in range(cnt):
+            cy = bottom - 34.0 - layer * step
+            col = RED if hot else CYAN
+            d.ellipse(((x0 + x1) / 2.0 - ball_r, cy - ball_r,
+                       (x0 + x1) / 2.0 + ball_r, cy + ball_r),
+                      fill=(*col, int(232 * app)))
+            d.ellipse(((x0 + x1) / 2.0 - ball_r + 5, cy - ball_r + 5,
+                       (x0 + x1) / 2.0 + ball_r - 5, cy + ball_r - 5),
+                      outline=(*BG, int(95 * app)), width=1)
+        cn(d, ((x0 + x1) / 2.0, bottom + 28), "巢 %d" % (i + 1), 19, RED if hot else DIM)
+        cn(d, (x1 - 26, top + 26), str(cnt), 26, RED if hot else GOLD)
+        if hot:
+            d.line([(x0 - 4, top - 5), (x1 + 4, top - 5)],
+                   fill=(*RED, int(220 * app)), width=3)
 
 
 def hot_level_at(t):
+    """兼容旧接口：contour 阶段返回阈值 m。"""
     name = phase_at(t)[0]
     if name == "contour":
-        u = (t - 8.0) / 5.0
-        return LEVELS[min(len(LEVELS) - 1, int(u * len(LEVELS)))]
+        return max(PHASE_STATE[name][1])
     return None
 
 
@@ -391,10 +404,15 @@ def render_frame(idx: int) -> Image.Image:
     d = ImageDraw.Draw(img, "RGBA")
     fonts()
 
-    surf_a = int(255 * rise(t, 0.15, 1.4))
-    phi = draw_surface(img, t, surf_a, hot_level_at(t))
-    draw_marker(img, t, phi, surf_a)
-    draw_bins(img, t, surf_a)
+    main_a = int(255 * rise(t, 0.15, 1.2))
+    if name == "bins":
+        draw_box_balls(img, t, main_a)
+    else:
+        hot_box = int(np.argmax(PHASE_STATE[name][1])) if name in ("intro", "contour", "final") else None
+        if name == "average":
+            hot_box = None
+        draw_cages(img, t, main_a, hot_box=hot_box,
+                   threshold=max(PHASE_STATE[name][1]) if name == "contour" else None)
 
     # 双语标题（整体淡入后常亮，无打字机竖线）
     ta = rise(t, 0.0, 0.7)

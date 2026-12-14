@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""鸽巢原理 数值 + 布局预检（无需渲染视频）。"""
+"""鸽巢原理 数值 + 布局预检（离散图示主导版，无需渲染视频）。"""
 import os
 import math
 import numpy as np
@@ -40,7 +40,6 @@ for k in range(1, 13):
         if max(vals) - min(vals) > 1:  # 最均匀分配
             bad += 1
 chk("穷举 k*N=288 组合的分配/下限/均匀性", bad == 0, "bad=%d" % bad)
-# 经典 n+1 -> n
 for n in range(1, 13):
     if S.guarantee(n, n + 1) != 2:
         fail += 1
@@ -51,30 +50,42 @@ else:
 chk("ceil(10/3)=4", S.guarantee(3, 10) == 4, "got=%d" % S.guarantee(3, 10))
 chk("balanced(3,10)=4,3,3", S.balanced(3, 10) == [4, 3, 3], str(S.balanced(3, 10)))
 
-print("[3] 时间线与标记")
+print("[3] 时间线与阶段场景一致性")
 for i in range(S.NFRAMES):
     t = i / S.FPS
     name = S.phase_at(t)[0]
     assert name in ("intro", "average", "contour", "bins", "final")
-    k, N = S.marker_at(t)
-    assert S.KMIN - 0.01 <= k <= S.KMAX + 0.01
-    assert S.NMIN - 0.01 <= N <= S.NMAX + 0.01
-chk("660 帧 phase 合法 / 标记在定义域内", True)
-chk("marker(0)=(12,13)", S.marker_at(0) == (12.0, 13.0), str(S.marker_at(0)))
-kk, nn = S.marker_at(22.0)
-chk("marker(22)=(3,10)", abs(kk - 3) < 1e-6 and abs(nn - 10) < 1e-6, str((kk, nn)))
+    k, dist = S.PHASE_STATE[name]
+    assert len(dist) == k and min(dist) >= 0
+chk("660 帧 phase 合法且场景分布自洽", True)
+for name, (k, dist) in S.PHASE_STATE.items():
+    g = S.guarantee(k, sum(dist))
+    chk("阶段 %s: max(dist)=%d >= ceil(%d/%d)=%d" % (name, max(dist), sum(dist), k, g),
+        max(dist) >= g, "dist=%s" % dist)
+chk("intro: 5 只进 4 巢，最满 >= 2",
+    max(S.PHASE_STATE["intro"][1]) >= 2, str(S.PHASE_STATE["intro"][1]))
+chk("bins: 4,3,3 且最满=4",
+    S.PHASE_STATE["bins"][1] == [4, 3, 3] and max(S.PHASE_STATE["bins"][1]) == 4)
 
-print("[4] 等高线几何")
-for m in S.LEVELS:
-    pts = S.contour_points(m)
-    if pts is None:
-        print("    level %s: 定义域外，跳过" % m)
-        continue
-    assert pts.shape[1] == 3 and len(pts) > 2
-    # 等高线上 N/k 恒等于 m
-    kk2 = np.linspace(max(S.KMIN, S.NMIN / m), min(S.KMAX, S.NMAX / m), 120)
-    chk("等高线 N/k=%.1f 恒定" % m, np.allclose(m * kk2 / kk2, m))
-chk("等高线共 %d 层" % len(S.LEVELS), len(S.LEVELS) >= 8)
+print("[4] 离散场景几何")
+for name, (k, dist) in S.PHASE_STATE.items():
+    cages = S.cage_geometry(k)
+    chk("阶段 %s: %d 个鸽巢几何在画幅内" % (name, k),
+        len(cages) == k and cages[0][0] > 0 and cages[-1][1] < S.W
+        and cages[0][2] > 176 and cages[0][3] < 978,
+        "x=[%.0f,%.0f] y=[%.0f,%.0f]" % (cages[0][0], cages[-1][1], cages[0][2], cages[0][3]))
+    doves = S.build_dove_order(dist)
+    chk("阶段 %s: 飞入鸽子数 = 物品数" % name,
+        len(doves) == sum(dist), "%d doves" % len(doves))
+    # 每只鸽子飞完后终点落在其盒中心（取足够晚的时刻，全部 p=1）
+    t_local = 6.0
+    ok_end = True
+    for box_i, layer, order in doves:
+        x0, x1, top, bottom = cages[box_i]
+        x, y, p = S.fly_position(t_local, order, (x0 + x1) / 2.0, bottom, layer, len(doves))
+        if p < 0.999 or abs(x - (x0 + x1) / 2.0) > 1e-6:
+            ok_end = False
+    chk("阶段 %s: 全部飞入后终点对齐盒中心" % name, ok_end)
 
 print("[5] 文字宽度")
 fonts = ImageFont.truetype(S.FONT_CN, 23)
