@@ -56,9 +56,9 @@ DOVE_SPRITE = None
 
 def fonts():
     if not CN_FONT:
-        for px in (46, 26, 23, 21, 19, 17, 15):
+        for px in (52, 46, 26, 25, 23, 21, 19, 17, 15):
             CN_FONT[px] = ImageFont.truetype(FONT_CN, px)
-        for px in (21, 17, 14, 12):
+        for px in (21, 19, 17, 15, 14, 12):
             EN_FONT[px] = ImageFont.truetype(FONT_EN, px)
 
 
@@ -79,36 +79,44 @@ def rise(t, start, dur=0.9):
     return smooth((t - start) / dur)
 
 
-def math_png(expr: str, path: str, fontsize: int = 26) -> Image.Image:
-    fig = Figure(figsize=(0.01, 0.01), dpi=320)
+def math_png(expr: str, path: str, fontsize: int = 30) -> Image.Image:
+    fig = Figure(figsize=(0.01, 0.01), dpi=360)
     fig.patch.set_alpha(0.0)
     fig.text(0.0, 0.0, expr, fontsize=fontsize, color="#ffffff",
              ha="left", va="bottom")
-    fig.savefig(path, dpi=320, transparent=True, bbox_inches="tight", pad_inches=0.02)
+    fig.savefig(path, dpi=360, transparent=True, bbox_inches="tight", pad_inches=0.02)
     return Image.open(path).convert("RGBA")
 
 
+# 公式紧凑化：去掉长串英文单词，用纯符号 + 数字，宽高比压到约 8:1，
+# 行高放大到 46px 后字号足够大且清晰；中文释义改由左侧标签给出。
 FORMULA_TEX = {
-    "f1": r"$n+1\ \mathrm{pigeons},\ n\ \mathrm{holes}\ \Rightarrow\ \exists\,\mathrm{hole}\geq 2$",
-    "f2": r"$\mathrm{average}\ \bar{x}=N/k\ \Rightarrow\ \exists\,\mathrm{box}\ x_i\geq\bar{x}$",
-    "f3": r"$N>k(m-1)\ \Rightarrow\ \exists\,\mathrm{box}\ x_i\geq m$",
-    "f4": r"$\mathrm{guarantee}=\left\lceil N/k\right\rceil\ \Rightarrow\ m=\lfloor(N-1)/k\rfloor+1$",
-    "f5": r"$N=10,\ k=3\ \Rightarrow\ \lceil 10/3\rceil=4:\ 4,3,3$",
+    "f1": r"$n+1>n\ \Longrightarrow\ \exists\,x_i\geq 2$",
+    "f2": r"$\bar{x}=N/k\ \Longrightarrow\ \exists\,x_i\geq\bar{x}$",
+    "f3": r"$N>k(m-1)\ \Longrightarrow\ \exists\,x_i\geq m$",
+    "f4": r"$m=\left\lceil N/k\right\rceil=\left\lfloor(N-1)/k\right\rfloor+1$",
+    "f5": r"$N=10,\ k=3:\ \left\lceil 10/3\right\rceil=4$",
+}
+# 左侧中文标签：微软雅黑无 ⌈⌉⇒ 等字形，故只用中文与 ASCII 括号/符号。
+FORMULA_LABELS = {
+    "f1": "经典情形 · n+1 进 n 巢",
+    "f2": "平均负载 · 必有一巢达标",
+    "f3": "推广形式 · N > k(m-1)",
+    "f4": "保证下限 · 向上取整",
+    "f5": "具体算例 · 10 进 3 巢",
 }
 FORMULAS = {}
 
 
 def ensure_formulas():
+    # 每次重新生成，确保公式定义变更即时生效（5 张小图开销可忽略）。
     for key, tex in FORMULA_TEX.items():
         path = os.path.join(FORM, key + ".png")
-        if not os.path.exists(path):
-            FORMULAS[key] = math_png(tex, path)
-        else:
-            FORMULAS[key] = Image.open(path).convert("RGBA")
+        FORMULAS[key] = math_png(tex, path, fontsize=30)
 
 
 def paste_formula(img: Image.Image, key: str, cx: float, top: float,
-                  height: float, alpha: int = 255, maxw: int = 960):
+                  height: float, alpha: int = 255, maxw: int = 980):
     src = FORMULAS[key]
     scale = height / src.height
     fw, fh = src.width * scale, src.height * scale
@@ -148,6 +156,17 @@ def phase_at(t):
         if t < p[2]:
             return p
     return PHASES[-1]
+
+
+# 中段阶段焦点标题：填满「分隔线 y=176」到「鸽巢顶 y=388」的空白。
+# 微软雅黑缺 ⌈⌉⇒ 等字形，中文标题里一律改用 ASCII ceil()/>=。
+MID_TITLE = {
+    "intro":   ("必有一巢至少 2 只", "N+1 PIGEONS, N HOLES  ->  SOME HOLE >= 2"),
+    "average": ("必有一巢不低于平均值", "SOME HOLE REACHES THE AVERAGE N/K"),
+    "contour": ("若 N > k(m-1)，必有一盒至少 m 件", "IF N > K(M-1), SOME BOX HOLDS >= M"),
+    "bins":    ("最均匀的放法：4, 3, 3", "BALANCED PACKING: CEIL(10/3) = 4"),
+    "final":   ("必有一盒至少 ceil(N/k) 件", "SOME BOX HOLDS AT LEAST CEIL(N/K)"),
+}
 
 
 # 每个阶段的离散场景：(盒数 k, 堆叠分布 dist)，dist 之和 = 物品数
@@ -208,16 +227,16 @@ def dove_sprite(size=40):
 
 
 def cage_geometry(k):
-    """返回 k 个鸽巢的 (x0, x1, top, bottom) 列表。"""
+    """返回 k 个鸽巢的 (x0, x1, top, bottom) 列表。主视觉区上移填满中段空白。"""
     if k <= 3:
-        w, gap = 200, 66
+        w, gap = 208, 70
     elif k == 4:
-        w, gap = 168, 46
+        w, gap = 174, 48
     else:
-        w, gap = 118, 26
+        w, gap = 122, 28
     total = k * w + (k - 1) * gap
     x_start = (W - total) / 2.0
-    top, bottom = 588.0, 872.0
+    top, bottom = 388.0, 772.0
     return [(x_start + i * (w + gap), x_start + i * (w + gap) + w, top, bottom)
             for i in range(k)]
 
@@ -235,6 +254,10 @@ def build_dove_order(dist):
     return out
 
 
+FLY_SY = 300.0     # 飞入起点 y（中段标题下方、鸽巢上方的空隙）
+FLY_ARC = 56.0     # 抛物线拱高
+
+
 def fly_position(t_local, order, box_center_x, bottom, layer, n_total):
     """抛物线飞入：起点分散在上方，终点是盒内堆叠位置。返回 (x, y, p)。"""
     stagger = min(0.42, 2.6 / max(1, n_total - 1))
@@ -242,11 +265,10 @@ def fly_position(t_local, order, box_center_x, bottom, layer, n_total):
     fly_dur = 0.70
     p = smooth((t_local - start) / fly_dur)
     sx = 540.0 + (((order * 137) % 7) - 3) * 86.0
-    sy = 288.0
     ex = box_center_x
     ey = bottom - 26.0 - layer * 52.0
     x = sx + (ex - sx) * p
-    y = sy + (ey - sy) * p - 96.0 * math.sin(math.pi * p)
+    y = FLY_SY + (ey - FLY_SY) * p - FLY_ARC * math.sin(math.pi * p)
     return x, y, p
 
 
@@ -327,8 +349,8 @@ def draw_cages(img, t, alpha, hot_box=None, threshold=None):
             sx = 540.0 + (((order * 137) % 7) - 3) * 86.0
             ex = (cages[box_i][0] + cages[box_i][1]) / 2.0
             tx = sx + (ex - sx) * tq
-            ty = 288.0 + ((cages[box_i][3] - 26.0 - layer * 52.0) - 288.0) * tq \
-                 - 96.0 * math.sin(math.pi * tq)
+            ty = FLY_SY + ((cages[box_i][3] - 26.0 - layer * 52.0) - FLY_SY) * tq \
+                 - FLY_ARC * math.sin(math.pi * tq)
             tr = 3 - 0.45 * q   # 递减但始终 > 0，避免半径归零触发 PIL 报错
             d.ellipse((tx - tr, ty - tr, tx + tr, ty + tr),
                       fill=(*AMBER, int((34 - q * 7) * app)))
@@ -341,7 +363,6 @@ def draw_cages(img, t, alpha, hot_box=None, threshold=None):
         d.line([(x0 - 30, ly), (cages[-1][1] + 30, ly)],
                fill=(*AMBER, int(150 * app)), width=1)
         en(d, (cages[-1][1] + 40, ly), "m=%d" % threshold, 14, AMBER, anchor="lm")
-        cn(d, (540, 250), "临界线：越过它，必有一盒至少 %d 件" % threshold, 23, AMBER)
 
 
 def draw_box_balls(img, t, alpha):
@@ -351,15 +372,12 @@ def draw_box_balls(img, t, alpha):
     t_local = t - PHASES[3][1]
     app = smooth(t_local / 0.4) * alpha / 255.0
     mx = max(dist)
-    w, gap = 210, 78
+    w, gap = 232, 84
     total = k * w + (k - 1) * gap
     xs = (W - total) / 2.0
-    bottom = 846.0
-    ball_r, step = 22, 58
+    bottom = 772.0
+    ball_r, step = 28, 74
     top = bottom - (mx + 1) * step
-
-    cn(d, (540, 286), "最均匀的放法：4, 3, 3", 26, TEXT)
-    en(d, (540, 326), "BALANCED PACKING: CEIL(10/3) = 4", 17, DIM)
 
     for i, cnt in enumerate(dist):
         x0 = xs + i * (w + gap)
@@ -416,32 +434,42 @@ def render_frame(idx: int) -> Image.Image:
 
     # 双语标题（整体淡入后常亮，无打字机竖线）
     ta = rise(t, 0.0, 0.7)
-    d.text((540, 80), "鸽巢原理", font=CN_FONT[46],
+    d.text((540, 74), "鸽巢原理", font=CN_FONT[52],
            fill=(*TEXT, int(255 * ta)), anchor="mm")
-    d.text((540, 141), "P I G E O N H O L E   P R I N C I P L E", font=EN_FONT[17],
+    d.text((540, 132), "P I G E O N H O L E   P R I N C I P L E", font=EN_FONT[19],
            fill=(*CYAN, int(255 * ta)), anchor="mm")
-    d.text((968, 83), "AIMaker-Lab", font=EN_FONT[17],
+    d.text((968, 76), "AIMaker-Lab", font=EN_FONT[17],
            fill=(*GRID, int(255 * ta)), anchor="rm")
-    d.line([(70, 176), (1010, 176)], fill=(*GRID, int(120 * ta)), width=1)
+    d.line([(70, 166), (1010, 166)], fill=(*GRID, int(120 * ta)), width=1)
 
-    # 固定公式链：只切换高亮
-    fy = [978, 1020, 1062, 1104, 1146]
+    # 中段阶段焦点标题：填满 166 -> 鸽巢顶 388 的空间，消除上方空白
+    ma = rise(t, t0, 0.5)
+    mcn, men = MID_TITLE[name]
+    cn(d, (540, 214), mcn, 25, GOLD)
+    en(d, (540, 252), men, 15, DIM)
+
+    # 固定公式链：左侧中文标签 + 大号公式，行高放大、间距拉开
+    fy = [942, 1002, 1062, 1122, 1182]
     hot = hot_formula(name)
     for row, key in enumerate(("f1", "f2", "f3", "f4", "f5")):
         on = (key == hot)
-        d.rounded_rectangle((52, fy[row] - 3, W - 52, fy[row] + 30), radius=5,
-                            fill=(28, 30, 34, 210 if on else 0),
-                            outline=(*CYAN, 110) if on else (0, 0, 0, 0), width=1)
-        paste_formula(img, key, W // 2, fy[row], 26, alpha=255 if on else 165)
+        yc = fy[row]
+        d.rounded_rectangle((52, yc - 4, W - 52, yc + 46), radius=6,
+                            fill=(28, 30, 34, 224 if on else 120),
+                            outline=(*CYAN, 150) if on else (*GRID, 45), width=2 if on else 1)
+        # 左侧中文标签
+        cn(d, (78, yc + 21), FORMULA_LABELS[key], 19, CYAN if on else DIM, anchor="lm")
+        # 右侧大公式：高度 40px（原 26px），充足留白
+        paste_formula(img, key, 700, yc + 3, 40, alpha=255 if on else 190, maxw=620)
 
     # 底部讲述
-    d.rectangle((0, 1194, W, H), fill=(21, 22, 25, 255))
-    d.line([(0, 1194), (W, 1194)], fill=(*GRID, 150), width=1)
-    d.rectangle((60, 1208, W - 60, 1210), fill=(*GRID, 180))
-    d.rectangle((60, 1208, 60 + int((W - 120) * idx / max(1, NFRAMES - 1)), 1210),
+    d.rectangle((0, 1246, W, H), fill=(21, 22, 25, 255))
+    d.line([(0, 1246), (W, 1246)], fill=(*GRID, 150), width=1)
+    d.rectangle((60, 1260, W - 60, 1262), fill=(*GRID, 180))
+    d.rectangle((60, 1260, 60 + int((W - 120) * idx / max(1, NFRAMES - 1)), 1262),
                 fill=(*CYAN, 230))
-    cn(d, (W // 2, 1243), cap, 23, TEXT)
-    en(d, (W // 2, 1290), sub, 14, DIM)
+    cn(d, (W // 2, 1294), cap, 23, TEXT)
+    en(d, (W // 2, 1332), sub, 14, DIM)
     return img.convert("RGB")
 
 

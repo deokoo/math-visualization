@@ -72,7 +72,7 @@ for name, (k, dist) in S.PHASE_STATE.items():
     cages = S.cage_geometry(k)
     chk("阶段 %s: %d 个鸽巢几何在画幅内" % (name, k),
         len(cages) == k and cages[0][0] > 0 and cages[-1][1] < S.W
-        and cages[0][2] > 176 and cages[0][3] < 978,
+        and cages[0][2] > 260 and cages[0][3] < 930,
         "x=[%.0f,%.0f] y=[%.0f,%.0f]" % (cages[0][0], cages[-1][1], cages[0][2], cages[0][3]))
     doves = S.build_dove_order(dist)
     chk("阶段 %s: 飞入鸽子数 = 物品数" % name,
@@ -102,11 +102,26 @@ chk("英文标题 <= 720px",
     probe.textlength("P I G E O N H O L E   P R I N C I P L E", font=ftitle) <= 720,
     "%.0fpx" % probe.textlength("P I G E O N H O L E   P R I N C I P L E", font=ftitle))
 
-print("[6] 公式链尺寸可缩放")
+print("[6] 公式链尺寸可缩放（目标行高 40px / 最大宽 620px）")
 for k in ("f1", "f2", "f3", "f4", "f5"):
     fw, fh = S.FORMULAS[k].size
-    chk("公式 %s 可缩放" % k, fw > 0 and fh > 0,
-        "raw %dx%d -> %.2fx" % (fw, fh, min(1.0, (S.W - 120) / fw, 44 / fh)))
+    # 与 paste_formula 相同的缩放逻辑
+    scale = 40.0 / fh
+    rw, rh = fw * scale, fh * scale
+    if rw > 620:
+        scale *= 620 / rw
+        rw, rh = fw * scale, fh * scale
+    chk("公式 %s 放大后字号足够且不变形" % k,
+        rh >= 30 and rw <= 621 and abs(rw / rh - fw / fh) < 0.02,
+        "raw %dx%d(%.1f:1) -> %.0fx%.0f(%.1f:1)" % (fw, fh, fw / fh, rw, rh, rw / rh))
+
+print("[6b] 公式宽度不与左侧中文标签重叠（标签区 x<430，公式左缘应 > 430）")
+for k in ("f1", "f2", "f3", "f4", "f5"):
+    fw, fh = S.FORMULAS[k].size
+    scale = min(40.0 / fh, 620.0 / fw)
+    rw = fw * scale
+    left = 700 - rw / 2.0
+    chk("公式 %s 左缘不与标签重叠" % k, left > 425, "left=%.0fpx width=%.0f" % (left, rw))
 
 print("[7] 微软雅黑缺字规避")
 bad_chars = ["₁", "₂", "₃", "↔", "∇", "ᵤ", "σ", "Σ", "δ", "⇒", "∈", "⌈", "⌉", "*"]
