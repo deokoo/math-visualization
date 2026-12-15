@@ -4,7 +4,7 @@
 
 > Python/Manim math animations: one new visualization every day, rendered offline without LaTeX, each with its own non-looping synthesized score.
 
-## 已收录作品（44 · 四风格轮换）
+## 已收录作品（45 · 四风格轮换）
 
 主表只做索引，**每个案例的详细说明（公式链、分镜、技术要点、运行命令）都在各自的 `examples/<主题>/README.md` 里**，新增案例时只加一行，主 README 不会越写越长。
 
@@ -54,6 +54,7 @@
 | 42 | 图着色 | **离散数学开篇 · 风格 D 双面板**：轮图 W₅ 外围奇圈至少 3 色、中心与五点全相邻再需第 4 色，按度降序贪心借邻接矩阵高亮逐点染色，χ(W₅)=4 恰是下界与上界相遇 | [README](examples/graph-coloring/README.md) |
 | 43 | 有限状态自动机 | **风格 A 经典公式链**：3 个状态记住数值 mod 3 的余数，δ(q,b)=(2q+b) mod 3 逐位跳转，读完停在接受态 q0 即「能被 3 整除」，有限状态认出无限语言 | [README](examples/finite-automaton/README.md) |
 | 44 | 鸽巢原理 | **离散图示主导（保留 B 暗底质感）**：5 只鸽子飞入 4 巢必有一巢 ≥2，琥珀临界线 m=4 标出「N 大于 k(m−1)」的保证下限，10 只进 3 巢最均匀也得 4,3,3 顶到 ceil(10/3)，存在性论证一眼看透 | [README](examples/pigeonhole/README.md) |
+| 45 | 模运算与同余 | **风格 C 八面板仪表盘**：带余除法 a=qn+r 把整数按 n 分块，相差 n 倍数就落同一格即同余，Z_n 钟面走 b 步做模加法，乘法表藏规律、互素的 a 才有逆元，费马 a^(p−1) 幂次绕一圈回 1，欧几里得辗转相除得 gcd | [README](examples/modular-arithmetic/README.md) |
 
 后续会持续加入更多数学可视化主题（组合数学与离散数学系列、微分方程、线性代数入门等），每日一篇。
 
