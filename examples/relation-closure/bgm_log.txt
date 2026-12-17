@@ -1,0 +1,57 @@
+视频时长: 22.00s
+配乐已生成: C:\Users\admin\WorkBuddy\automation-2026-11-18-11-29-46\manim_relation_closure\bgm.wav (22.0s)
+
+[配乐差异检验]
+  vs gaussian_replica/bgm                     : +0.0001
+  vs manim_complex_exp/bgm                     : -0.0095
+  vs manim_fourier/bgm                     : -0.0095
+  vs manim_gaussian/bgm                     : +0.0001
+  vs 2026-11-24-09-37-30/bgm_monkey_saddle       : +0.0016
+  vs manim_basis_coordinates/bgm                     : -0.0007
+  vs manim_binary_search/bgm                     : -0.0180
+  vs manim_brachistochrone/bgm                     : +0.0009
+  vs manim_cauchy_mvt/bgm                     : -0.0181
+  vs manim_cellular/bgm                     : +0.0035
+  vs manim_chaos_dashboard/chaos_bgm               : -0.0032
+  vs manim_curvature/bgm                     : -0.0034
+  vs manim_determinant_area/bgm                     : +0.0725
+  vs manim_diagonalization/bgm                     : -0.0266
+  vs manim_dijkstra/bgm                     : +0.0176
+  vs manim_divergence/bgm                     : -0.0057
+  vs manim_eigenvectors/bgm                     : -0.0057
+  vs manim_finite_automaton/bgm                     : -0.0147
+  vs manim_gradient/bgm                     : +0.0132
+  vs manim_graph_coloring/bgm                     : +0.0062
+  vs manim_green_theorem/bgm                     : -0.0079
+  vs manim_hessian/bgm                     : +0.0079
+  vs manim_infinite_series/bgm                     : -0.0383
+  vs manim_jacobian/bgm                     : -0.0597
+  vs manim_lagrange_multiplier/bgm                     : +0.0015
+  vs manim_laplace/bgm                     : -0.0047
+  vs manim_laplace_trio/bgm                     : +0.0192
+  vs manim_lhopital/bgm                     : +0.0157
+  vs manim_linear_combinations/bgm                     : -0.0410
+  vs manim_mean_value_theorem/bgm                     : -0.0177
+  vs manim_minimal_surface/bgm                     : -0.0405
+  vs manim_mobius_strip/bgm                     : +0.0148
+  vs manim_modular_arithmetic/bgm                     : -0.0656
+  vs manim_newton_method/bgm                     : +0.0073
+  vs manim_pde_dashboard/pde_bgm                 : +0.0085
+  vs manim_phase_portrait/bgm                     : -0.0057
+  vs manim_pigeonhole/bgm                     : +0.0406
+  vs manim_plasma_control/plasma_bgm              : -0.0066
+  vs manim_probability_gallery/bgm                     : +0.0122
+  vs manim_rank_nullity/bgm                     : -0.0007
+  vs manim_riemann_sum/bgm                     : -0.0031
+  vs manim_rocket_ascent/bgm                     : -0.0061
+  vs manim_rocket_ascent/rocket_starship_mix     : -0.0020
+  vs manim_rocket_ascent/starship_music          : +0.0032
+  vs manim_set_operations/bgm                     : -0.0124
+  vs manim_span_linear_independence/bgm                     : +0.0237
+  vs manim_stokes/bgm                     : -0.0011
+  vs manim_surface_integral/bgm                     : +0.0069
+  vs manim_svd_intro/bgm                     : +0.0315
+  vs manim_taylor/bgm                     : +0.0057
+  共检验 50 部旧片，最大 |cos| = 0.0725 (manim_determinant_area/bgm) → 通过 (<0.1)
+  自身自相关峰（跳过 <0.4s）: 0.204 → 无循环
+完成: C:\Users\admin\WorkBuddy\automation-2026-11-18-11-29-46\relation_closure_final.mp4 (0.7 MB)
