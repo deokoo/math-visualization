@@ -4,7 +4,7 @@
 
 > Python/Manim math animations: one new visualization every day, rendered offline without LaTeX, each with its own non-looping synthesized score.
 
-## 已收录作品（47 · 四风格轮换）
+## 已收录作品（48 · 四风格轮换）
 
 主表只做索引，**每个案例的详细说明（公式链、分镜、技术要点、运行命令）都在各自的 `examples/<主题>/README.md` 里**，新增案例时只加一行，主 README 不会越写越长。
 
@@ -57,6 +57,7 @@
 | 45 | 模运算与同余 | **风格 C 八面板仪表盘**：带余除法 a=qn+r 把整数按 n 分块，相差 n 倍数就落同一格即同余，Z_n 钟面走 b 步做模加法，乘法表藏规律、互素的 a 才有逆元，费马 a^(p−1) 幂次绕一圈回 1，欧几里得辗转相除得 gcd | [README](examples/modular-arithmetic/README.md) |
 | 46 | 集合运算与文氏图 | **离散数学 · 风格 D 双面板教程**：全集被两圆切成 4 块原子区域，并集点亮"或"的三块、交集只亮正中(1,1)、差集只亮左月牙；左看文氏图高亮，右看成员表逐行打勾与 4 位掩码，集合代数与真值表原来是同一件事，德摩根律逐位成立 | [README](examples/venn-diagram/README.md) |
 | 47 | 关系闭包 | **离散数学 · 风格 A 经典公式链**：R 的 1→2→3→1 环加汇点 4，自反闭包给每点补自环、对称闭包每边补反向、传递闭包沿路连边到 R⁺ 共 12 对；有向图与 4×4 布尔矩阵同步点亮、性质徽章逐一亮起，M∨M²∨M³∨… 即 Warshall 可达矩阵，汇点 4 无自环故 t(R) 只传递 | [README](examples/relation-closure/README.md) |
+| 48 | 谓词逻辑与量词 | **离散数学 · 风格 B 离散豁免版**：论域 D={1,2,3,4,5} 上 P(x)="x 为偶数"，全称要每点真（反例 1 即假）、存在只需一个见证（2 即真）；否定穿过量词时 ∀↔∃ 互换（32 个谓词穷举验证），顺序陷阱 ∀x∃y(x+y=6) 真而 ∃y∀x 假——网格每行恰一点却无整列 | [README](examples/predicate-quantifiers/README.md) |
 
 后续会持续加入更多数学可视化主题（组合数学与离散数学系列、微分方程、线性代数入门等），每日一篇。
 
