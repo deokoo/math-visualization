@@ -4,7 +4,7 @@
 
 > Python/Manim math animations: one new visualization every day, rendered offline without LaTeX, each with its own non-looping synthesized score.
 
-## 已收录作品（52 · 四风格轮换）
+## 已收录作品（54 · 四风格轮换）
 
 主表只做索引，**每个案例的详细说明（公式链、分镜、技术要点、运行命令）都在各自的 `examples/<主题>/README.md` 里**，新增案例时只加一行，主 README 不会越写越长。
 
@@ -63,6 +63,7 @@
 | 51 | 等价关系与划分 | **离散数学 · 风格 A 经典公式链**：把 0–7 按除以 3 的余数分类，自反点亮矩阵主对角线、对称沿主对角线镜像、传递把关系压成三块对角；三个等价类 [0]={0,3,6}/[1]={1,4,7}/[2]={2,5} 两两不交又拼回全集——一个等价关系恰好给出一个划分，划分数即 Bell 数 | [README](examples/equivalence-partition/README.md) |
 | 52 | 循环群 | **离散数学 · 风格 B 离散豁免版**：Z12 上放大轨道圆，g=1 沿圆周走遍 12 点、g=5 跳成星形仍全覆盖，而 g=4 沿 0→4→8→0 三步闭合只生成 3 阶子群；琥珀临界环与元素带标出 gcd(12,k)=1 的四个生成元 1,5,7,11 共 φ(12)=4，子群阶均整除 12 | [README](examples/cyclic-groups/README.md) |
 | 53 | 线性递推关系 | **离散数学 · 风格 C 八面板仪表盘**：设 a_n=rⁿ 把二阶递推化为特征方程 r²-r-1=0，两根 φ 与 ψ 张成通解 Aφⁿ+Bψⁿ，初值 a_0=0、a_1=1 在 (A,B) 平面上由两条直线交点唯一确定系数并给出比内公式；重根补出 n·rⁿ、矩阵幂 Mⁿ 把状态向量推向特征方向，相邻项之比振荡收敛到黄金比例 | [README](examples/linear-recurrence/README.md) |
+| 54 | 等价无穷小与重要极限 | **高等数学 · 风格 C 八面板仪表盘**：alpha~beta 即比值极限为 1，单位圆面积夹逼给出 sin x/x->1，(1+1/n)^n 单调逼近 e=2.71828；七大常用等价曲线在 x->0 汇向 1，log-log 斜率 1/2/3 标出阶数，乘除可换而加减相消须保留三阶 tan x-sin x ~ x^3/2，复合替换链算出极限 6 | [README](examples/equivalent-infinitesimals/README.md) |
 
 后续会持续加入更多数学可视化主题（组合数学与离散数学系列、微分方程、线性代数入门等），每日一篇。
 
