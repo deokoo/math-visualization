@@ -4,7 +4,7 @@
 
 > Python/Manim math animations: one new visualization every day, rendered offline without LaTeX, each with its own non-looping synthesized score.
 
-## 已收录作品（55 · 四风格轮换）
+## 已收录作品（60 · 四风格轮换）
 
 主表只做索引，**每个案例的详细说明（公式链、分镜、技术要点、运行命令）都在各自的 `examples/<主题>/README.md` 里**，新增案例时只加一行，主 README 不会越写越长。
 
@@ -69,6 +69,7 @@
 | 57 | 命题逻辑与真值表 | **离散数学 · 风格 B 离散豁免版**：布尔方格四顶点对应四行指派，五种联结词逐列生长；p→q 仅在 (T,F) 取假并逐行核验逆否等价，德摩根律逐行比对，由真行极小项写出主析取范式 Σm(1,3) ≡ q | [README](examples/propositional-logic/README.md) |
 | 58 | 函数性质 | **离散数学 · 风格 C 八面板仪表盘**：箭头图给出 f:A→B 的唯一像，水平线检验单射（y=x² 限 x≥0 才单射），逐点检查 B 的原像给出满射，双射即一一对应与置换；f 与 f_inv 沿 y=x 镜像，复合 g∘f 与 f∘g 不交换；\|A\|=\|B\|=n 时三者等价且 n^n 个映射中恰有 n! 个双射，0-1 矩阵列和恒 1、行和全 1 即双射 | [README](examples/function-properties/README.md) |
 | 59 | 容斥原理 | **离散数学 · 风格 D 双面板教程**：两圆交叠透镜直观「被数两遍」，元素卡片逐一落位验证 5+4−2=7；三圆 7 块原子区（8,4,2,4,2,1,1）净计数全为 1；1..30 的 2/3/5 倍数网格给出 15+10+6−(5+3+2)+1=22，补集 8 个互素数对应欧拉函数 φ(30)=8，推广到 n 集合由 Σ(−1)^{j+1}C(k,j)=1 保证不重不漏 | [README](examples/inclusion-exclusion/README.md) |
+| 60 | 构造性证明 | **离散数学 · 风格 A 经典公式链**：存在性命题直接给出可计算见证 w 并验证；令 N=(n+1)!，N+2…N+n+1 被 2…n+1 逐项整除且大于因子，给出任意长连续合数块；有理数 1/3 与 1/2 的分子分母相加得 mediant 2/5 严格居中，反复插入生成 Stern–Brocot 树 | [README](examples/constructive-proof/README.md) |
 
 后续会持续加入更多数学可视化主题（组合数学与离散数学系列、微分方程、线性代数入门等），每日一篇。
 
