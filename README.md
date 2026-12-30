@@ -4,7 +4,7 @@
 
 > Python/Manim math animations: one new visualization every day, rendered offline without LaTeX, each with its own non-looping synthesized score.
 
-## 已收录作品（61 · 四风格轮换）
+## 已收录作品（62 · 四风格轮换）
 
 主表只做索引，**每个案例的详细说明（公式链、分镜、技术要点、运行命令）都在各自的 `examples/<主题>/README.md` 里**，新增案例时只加一行，主 README 不会越写越长。
 
@@ -71,6 +71,7 @@
 | 59 | 容斥原理 | **离散数学 · 风格 D 双面板教程**：两圆交叠透镜直观「被数两遍」，元素卡片逐一落位验证 5+4−2=7；三圆 7 块原子区（8,4,2,4,2,1,1）净计数全为 1；1..30 的 2/3/5 倍数网格给出 15+10+6−(5+3+2)+1=22，补集 8 个互素数对应欧拉函数 φ(30)=8，推广到 n 集合由 Σ(−1)^{j+1}C(k,j)=1 保证不重不漏 | [README](examples/inclusion-exclusion/README.md) |
 | 60 | 构造性证明 | **离散数学 · 风格 A 经典公式链**：存在性命题直接给出可计算见证 w 并验证；令 N=(n+1)!，N+2…N+n+1 被 2…n+1 逐项整除且大于因子，给出任意长连续合数块；有理数 1/3 与 1/2 的分子分母相加得 mediant 2/5 严格居中，反复插入生成 Stern–Brocot 树 | [README](examples/constructive-proof/README.md) |
 | 61 | 邻接矩阵 | **离散数学 · 风格 B 离散豁免版**：五点六边图压成对称 0-1 方阵，行和 = 度数且全表之和 12=2\|E\|；A² 每格数出恰好两步的走法（1-3-4、1-5-4 共 2 条），A³ 的迹 tr(A³)=6 数出唯一三角形；换成有向图则矩阵不再对称，行和出度、列和入度、总和等于边数 | [README](examples/adjacency-matrix/README.md) |
+| 62 | 排列与组合 | **离散数学 · 风格 C 八面板仪表盘**：从 {A,B,C} 取 2 的有序 6 个排列两两折叠成 3 个组合（差一个 2!），贯通 P(5,3)=60、杨辉三角递推、4!=24 字典序轮转、选 2 与留 3 对称配对、(a+b)^4 系数 1,4,6,4,1、AABC 多重集 12 与圆排列 24 / 隔板法 36 | [README](examples/permutations-combinations/README.md) |
 
 后续会持续加入更多数学可视化主题（组合数学与离散数学系列、微分方程、线性代数入门等），每日一篇。
 
